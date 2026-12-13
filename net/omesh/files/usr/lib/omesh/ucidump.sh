@@ -107,13 +107,20 @@ info_split() {
 }
 
 # d_eval_sec DUMP SEC PREFIX: shell assignments PREFIX<opt>='value' for the
-# plain options of SEC (option names are [A-Za-z0-9_]), for eval
+# plain options of SEC (option names are [A-Za-z0-9_]), for eval.
+# Each ' becomes '\'' by plain concatenation: how gsub treats a backslash in
+# its replacement differs between awks (busybox awk drops it, which breaks
+# the quoting; found by CI with busybox applets first on PATH).
 d_eval_sec() {
 	_DS="$2" _DP="$3" awk -F "$TAB" -v q="'" '
 		$1 == "O" && $2 == ENVIRON["_DS"] && $3 ~ /^[A-Za-z0-9_]+$/ {
 			v = substr($0, length($1 $2 $3) + 4)
-			gsub(q, q "\\" q q, v)
-			print ENVIRON["_DP"] $3 "=" q v q
+			out = ""
+			while ((i = index(v, q)) > 0) {
+				out = out substr(v, 1, i - 1) q "\\" q q
+				v = substr(v, i + 1)
+			}
+			print ENVIRON["_DP"] $3 "=" q out v q
 		}' "$1"
 }
 
