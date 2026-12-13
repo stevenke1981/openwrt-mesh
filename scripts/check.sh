@@ -17,8 +17,16 @@ if [ "$SC" != skip ]; then
 	"$SC" -s busybox -x -P SCRIPTDIR -P net/omesh/files/usr/lib/omesh $files
 	echo "shellcheck: ok ($(echo "$files" | wc -l) files)"
 fi
+# TEST_SHELLS: space-separated names; "busybox-ash" means `busybox sh` (OpenWrt's shell).
+# A listed shell that is missing is an error, except in the default list.
 for sh in ${TEST_SHELLS:-dash sh}; do
-	command -v "$sh" >/dev/null 2>&1 || continue
+	cmd="$sh"
+	[ "$sh" = busybox-ash ] && cmd="busybox sh"
+	if ! command -v "${cmd%% *}" >/dev/null 2>&1; then
+		[ -z "${TEST_SHELLS:-}" ] && continue
+		echo "check: shell not found: $sh" >&2
+		exit 1
+	fi
 	echo "== tests with $sh"
-	TEST_SHELL="$sh" tests/run.sh
+	TEST_SHELL="$cmd" tests/run.sh
 done

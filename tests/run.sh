@@ -1,7 +1,7 @@
 #!/bin/sh
 # Host-side test runner. Usage: tests/run.sh [case-file...]
 # Runs each tests/cases/*.sh in its own shell ($TEST_SHELL, default sh;
-# use TEST_SHELL=dash or busybox ash for POSIX strictness) with a fresh temp dir.
+# use TEST_SHELL=dash or TEST_SHELL='busybox sh' for POSIX strictness) with a fresh temp dir.
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 export REPO
@@ -24,7 +24,9 @@ for case in "$@"; do
 	TEST_TMP="$(mktemp -d)"
 	export TEST_TMP
 	# shellcheck disable=SC2016  # expanded by the child shell
-	if "$TEST_SHELL" -c '. "$REPO/tests/lib/assert.sh"; . "$REPO/tests/lib/env.sh"; . "$1"; [ "$FAILS" -eq 0 ]' case "$case"; then
+	# TEST_SHELL may carry arguments (e.g. "busybox sh"), so it is split on purpose.
+	# shellcheck disable=SC2086
+	if $TEST_SHELL -c '. "$REPO/tests/lib/assert.sh"; . "$REPO/tests/lib/env.sh"; . "$1"; [ "$FAILS" -eq 0 ]' case "$case"; then
 		pass=$((pass + 1))
 		echo "ok   $(basename "$case")"
 	else
