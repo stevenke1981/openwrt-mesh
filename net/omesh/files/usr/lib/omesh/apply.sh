@@ -121,10 +121,10 @@ check_uncommitted() {
 
 tx_begin_common() {
 	work_init
+	lock_acquire 30 || die "$EX_ERR" "another omesh command is running (lock $OMESH_RUN/lock)"
 	OMESH_LOGFILE="$OMESH_RUN/last-apply.log"
 	: >"$OMESH_LOGFILE"
 	chmod 600 "$OMESH_LOGFILE"
-	lock_acquire 30 || die "$EX_ERR" "another omesh command is running (lock $OMESH_RUN/lock)"
 	if [ -f "$PENDING_FILE" ]; then
 		die "$EX_PENDING" "a previous $(pending_get op) is waiting for confirmation: run 'omesh confirm' or 'omesh rollback' first"
 	fi
