@@ -4,7 +4,8 @@
 
 ## [0.1.0] — 尚未發佈
 
-**尚未在實機或 OpenWrt SDK 上測試；CI 尚未執行過。** 只有開發主機上的 shellcheck 與以假指令模擬的自動測試。
+**尚未在實機上測試。** 已通過開發主機上的 shellcheck 與以假指令模擬的自動測試，以及 GitHub Actions CI
+（官方 SDK 建置 24.10.8／25.12.6，rootfs 容器內安裝、升級、`plan`／`apply`、移除）。
 
 ### 新增
 
@@ -31,7 +32,8 @@
 
 ### 已知限制
 
-- 未在任何實機測試；未在本機用 SDK 建置；CI 未執行；容器安裝測試未執行。
+- 未在任何實機測試；容器沒有 radio、procd 與核心模組，mesh 實際建立、網路重新載入與逾時回復都未在真的網路上驗證；
+  `scripts/build-sdk.sh` 未在本機執行過。
 - swconfig 機型不支援有線回程；不支援 VLAN 回程；使用 bridge VLAN filtering 的 LAN 橋接一律拒絕；`BATMAN_V` 未測試；沒有 LuCI。
 - 許多 DSA 埠 MTU 上限為 1500，有線回程會由 batman-adv 分片。
 - SAE 金鑰在 `apply` 期間短暫出現在 `uci` 程序的 `/proc/<pid>/cmdline`。

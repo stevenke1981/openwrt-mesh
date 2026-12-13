@@ -1,8 +1,9 @@
 # 建置與測試
 
-> 狀態：v0.1.0。**本專案從未在 OpenWrt SDK 中實際建置過，GitHub Actions CI 也從未執行過**（開發環境是 Windows，沒有 Docker／WSL）。
-> 下面的 SDK 網址、容器標籤、feed 語法都已對照官方來源查核（見 [verified-facts.md](verified-facts.md)），
-> 但整個流程尚未實際跑過一次。第一次建置時請記錄結果。
+> 狀態：v0.1.0。GitHub Actions CI 已全部通過（首次全綠：run 49149837215，commit b6232b6）：官方 SDK 容器建出
+> `omesh_0.1.0-r1_all.ipk`（24.10.8）與 `omesh-0.1.0-r1.apk`（25.12.6），並在 rootfs 容器中通過安裝測試。
+> **本機的 `scripts/build-sdk.sh` 沒有實際執行過**（開發環境是 Windows，沒有 Docker／WSL）；它的 SDK 網址與 feed 語法
+> 已對照官方來源查核（見 [verified-facts.md](verified-facts.md)）。第一次在本機建置時請記錄結果。
 
 ## 1. 套件概要
 
@@ -67,7 +68,7 @@ make package/omesh/compile V=s
 
 ## 3. CI（GitHub Actions）
 
-`.github/workflows/ci.yml`。**這個 workflow 從未執行過**（檔案開頭也這樣註明）；它是對照所用 action 與容器的原始碼寫的。
+`.github/workflows/ci.yml`。它是對照所用 action 與容器的原始碼寫的，首次全部通過是 run 49149837215（commit b6232b6）。
 所有 action 都以 commit 固定，rootfs 容器以 digest 固定。
 
 | Job | 內容 |
@@ -87,7 +88,8 @@ batman-adv 的檢查是靠 `kmod-batman-adv` 安裝的 `batman-adv.ko` 檔案通
   `V`、`INDEX`、`KEY_BUILD`（ipk 套件庫簽章）、`PRIVATE_KEY`（apk 套件庫簽章）、`NO_SHFMT_CHECK`。
 - `ARCH` 決定容器 `ghcr.io/openwrt/sdk:<ARCH>`。固定版本的標籤例如 `x86_64-24.10.8`、`x86_64-25.12.6`。
 - feed 目錄會被加成 `src-link $FEEDNAME /feed/`；有設 `PACKAGES` 時會跑 `make package/<p>/check`，並對 `files/*.init`
-  做 `shfmt` 格式檢查（omesh 的 init script 是 `files/etc/init.d/omesh`，不符合這個樣式）。
+  做 `shfmt` 格式檢查（omesh 的 init script 是 `files/etc/init.d/omesh`，不符合這個樣式）。這項檢查會在 `files` 目錄執行
+  `git diff`，但 `FEED_DIR` 掛進容器時沒有 `.git`，會直接失敗，所以 CI 設了 `NO_SHFMT_CHECK: 1`；關掉它不會少檢查任何檔案。
 - 套件在 `bin/packages/<arch>/<FEEDNAME>/`。
 
 ## 4. 把本 repo 加為 feed
@@ -123,7 +125,8 @@ src-git omesh https://github.com/<owner>/openwrt-mesh.git;main
 ## 5. 不用 SDK 的交叉檢查（不是發佈路徑）
 
 這些腳本用來在沒有 SDK 的情況下檢查打包是否正確。**正式套件一律來自 SDK**（`scripts/build-sdk.sh` 或 CI 的 `sdk` job）。
-以下都**尚未執行過**（這裡沒有 Docker，CI 也沒跑過），只有主機端測試檢查了它們的部分輸出。
+開發主機上沒有 Docker，這些腳本只在 CI（`nosdk`、`nosdk-install` job，Ubuntu runner 與 rootfs 容器）中實際執行並通過；
+主機端測試另外檢查了它們的部分輸出。
 
 | 腳本 | 用法 | 內容 |
 |---|---|---|

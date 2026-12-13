@@ -1,6 +1,6 @@
 # omesh CI.
-# NOTE: this workflow has never run yet. It was written against the sources of
-# the actions and containers it uses (pinned below), not observed on GitHub.
+# First all-green run: 49149837215 (commit b6232b6, 2026-12-13). The containers
+# are not routers (no radio, no procd, no kernel modules): see docs/building.md.
 #
 # Jobs:
 #   test   shellcheck + host tests (scripts/check.sh), two legs:

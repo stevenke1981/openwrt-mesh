@@ -1,15 +1,18 @@
 *omesh is an OpenWrt package that turns a router into a node of one batman-adv mesh whose links can be 802.11s
 wireless mesh interfaces and Ethernet ports at the same time, with `bat0` bridged into the LAN so clients on every
 node share one layer-2 network. It is a shell CLI (`omesh check | plan | apply | confirm | rollback | remove | status`)
-that writes the needed UCI sections, keeps a backup and rolls back automatically unless you confirm. Version 0.1.0 has
-not been tested on real hardware or built in the OpenWrt SDK yet.*
+that writes the needed UCI sections, keeps a backup and rolls back automatically unless you confirm. Version 0.1.0 builds in
+the OpenWrt 24.10 and 25.12 SDKs and passes install tests in OpenWrt containers (CI), but has not been tested on
+real hardware yet.*
 
 # omesh
 
-> **狀態：v0.1.0 — 尚未在實機或 OpenWrt SDK 上測試**
+> **狀態：v0.1.0 — 尚未在實機上測試**
 >
-> 目前只有開發主機上的自動測試（`scripts/check.sh`：shellcheck 加上以假的 `uci`、`batctl` 等指令模擬的測試）。
-> 套件從未在 OpenWrt SDK 中實際建置過，CI 也從未執行過，任何一台路由器上都沒有跑過。
+> 已有的自動測試：開發主機上的 `scripts/check.sh`（shellcheck 加上以假的 `uci`、`batctl` 等指令模擬的測試），
+> 以及 GitHub Actions CI：用官方 OpenWrt SDK（24.10.8、25.12.6）建出 `.ipk`／`.apk`，在官方 rootfs 容器中安裝、
+> 升級、以真的 `uci` 執行 `omesh plan`／`apply`、移除套件（首次全部通過：run 49149837215）。
+> 容器不是路由器：沒有 radio、沒有 procd，也不能載入核心模組，所以 mesh 是否真的建立起來仍未驗證；任何一台路由器上都沒有跑過。
 > 第一次實機測試請照 [docs/hardware-test-plan.md](docs/hardware-test-plan.md) 進行，並準備好序列埠主控台或其他備用管理途徑。
 
 ## 這是什麼
@@ -299,7 +302,9 @@ Commands:
 
 ### 未實測／限制
 
-- **沒有在任何實機上測試過**；**沒有在本機用 OpenWrt SDK 建置過**；**CI 從未執行過**。
+- **沒有在任何實機上測試過**。CI 的 SDK 建置與容器安裝測試已通過，但容器裡沒有 radio、procd 與 batman-adv 核心模組，
+  netifd／wpad 實際建立 mesh 的行為、`omesh apply` 後的網路重新載入與逾時回復都沒有在真的網路上驗證過。
+  `scripts/build-sdk.sh`（本機 SDK 建置腳本）沒有實際執行過；CI 用的是 `gh-action-sdk`。
 - swconfig 架構（有 `switch_vlan` 設定）不支援有線回程，`omesh check` 會拒絕；這類機型只能用無線回程。
 - `BATMAN_V` 可以設定，但未測試；預設為 `BATMAN_IV`。
 - DSA 交換器埠常常最大只能設 MTU 1500（取決於交換器驅動），此時 batman-adv 會對有線回程分片，吞吐量會略降。
