@@ -45,7 +45,8 @@ ls -l /etc/omesh /etc/omesh/backup
 ```
 
 在測試電腦上：取得的 IP 與 DHCP 伺服器（應該是 A）、對 A 與 B 的 ping、可選的吞吐量（兩端安裝 `iperf3`）。
-也請記錄用戶端收到的 IPv6 RA 來自哪台路由器（節點上目前只設定 `dhcp.lan.ignore=1`，odhcpd 的 RA／DHCPv6 是否也停止尚未確認）。
+也請記錄用戶端收到的 IPv6 RA／DHCPv6 來自哪台路由器：節點已把 odhcpd 的 `ra`、`dhcpv6`、`ndp`（與 `dhcpv4`）設為 `disabled`，
+應該只有閘道 A 會送出。節點上可用 `uci show dhcp.lan` 確認這些值。
 
 ## 2. 場景
 
@@ -100,14 +101,17 @@ ls -l /etc/omesh /etc/omesh/backup
 
 ### 場景 5：不確認，自動回復
 
-1. 在 B 上 `omesh apply`（可用 `--rollback-timeout 120` 縮短等待）。
-2. **不要**執行 `omesh confirm`，等期限過去。
+1. 確認 `/etc/init.d/omesh enabled && echo enabled`。在 B 上 `omesh apply --rollback-timeout 60`（範圍 30–3600 秒）。
+2. 期限內執行 `omesh status`，應顯示 `rollback timer: running (pid ...)`。
+3. **不要**執行 `omesh confirm`，等期限過去。
 
 通過條件：
 
 - 期限到後 `logread -e omesh` 有回復記錄；`/etc/config/network`、`wireless`、`dhcp` 與套用前相同（事先保存一份比對，例如 `md5sum`）。
 - `/etc/omesh/pending` 不存在；B 回到原本的 LAN IP，可以照原本的方式連回。
 - 再次 `omesh apply` 不會被 EX_PENDING 擋下。
+- 之後執行 `omesh rollback`（沒有待確認的變更）：應以結束碼 6 拒絕並列出最新備份；`omesh rollback --force` 會先建立一份安全備份再還原，
+  記錄 `ls /etc/omesh/backup` 的變化（最多保留 3 份）。
 
 ### 場景 6：待確認期間重新開機
 
@@ -119,6 +123,8 @@ ls -l /etc/omesh /etc/omesh/backup
 - 開機時在網路啟動前還原了備份（`logread -e omesh` 有記錄），設定與套用前相同，`/etc/omesh/pending` 已刪除。
 - 不會在開機後又觸發第二次回復或卡住。
 - 額外：刪掉 pending 指向的備份目錄後重開，確認 omesh 只記錄並清掉過期的 pending，不改動網路。
+- 額外：把 `/etc/omesh/pending` 清成空檔（`: > /etc/omesh/pending`）後重開，確認還原的是最新的完整備份（`logread -e omesh`）。
+- 額外：`/etc/init.d/omesh disable` 後 `omesh apply`，確認有「not enabled」警告；重開後**不會**還原（再 `enable` 並手動 `omesh rollback`）。
 
 ### 場景 7：sysupgrade 保留 `/etc/omesh`
 
@@ -148,8 +154,10 @@ ls -l /etc/omesh /etc/omesh/backup
 - `omesh plan` 中金鑰顯示為 `***`；`/etc/omesh/state` 與備份目錄權限（`ls -l`，應只有 root 可讀）。
 - 在 LuCI 改了網路設定但未儲存時，`omesh apply` 拒絕執行。
 - swconfig 機型（若有）：設定 `eth_port` 時 `omesh check` 拒絕；只用 `radio` 時可正常套用。
-- `omesh remove` + `omesh confirm` 後，`uci show network wireless dhcp` 與套用前相同。
-- 移除套件（`opkg remove omesh`／`apk del omesh`）不會改動網路設定。
+- `omesh remove` + `omesh confirm` 後，`uci show network`、`uci show wireless`、`uci show dhcp` 與套用前相同。
+- 已確認、沒有待確認變更時移除套件（`opkg remove omesh`／`apk del omesh`）不會改動網路設定，並提醒先執行 `omesh remove`。
+- **移除套件時仍有未確認的 apply**（從序列埠或用 `nohup` 執行）：prerm 應印出 rollback 訊息、還原備份並重新啟動網路；
+  記錄 opkg 與 apk 的輸出差異。升級套件（安裝較新的 release）時則**不應**回復。
 
 ## 4. 回報
 

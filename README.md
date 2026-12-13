@@ -38,11 +38,14 @@ omesh 本身是一個 shell 指令（`/usr/sbin/omesh`），讀取 `/etc/config/
     `wpad-mini`、不帶 SSL 後綴的 `wpad`（內建 TLS，沒有 SAE 也沒有 mesh）。映像檔預設裝哪一個依機型而定（例如 filogic 平台的機型定義引用的是 `wpad-basic-mbedtls`），請自行確認。
   - 為什麼重要：如果 `wpa_supplicant` 不支援 mesh，OpenWrt 會**默默改用 `iw` 建立不加密的 mesh**，即使設定寫了
     `encryption 'sae'`。因此 `omesh check` 會用 `wpa_supplicant -vmesh` 與 `wpa_supplicant -vsae` 檢查，失敗就拒絕套用。
-- **無線頻道必須固定**（不能是 `auto` 或空白），而且**所有節點使用同一個頻道、同一個 `band`、同一個 `htmode`**。
+- **無線頻道必須固定**（不能是 `auto`、`0` 或空白），而且**所有節點使用同一個頻道、同一個 `band`、同一個 `htmode`**。
   頻道是 auto 時，節點無法自己建立 mesh，只能加入已存在的 mesh。
 - 設定正確的國家碼（`wireless.<radio>.country`）。`omesh check` 在沒有國家碼時會警告；使用 DFS 頻道（5 GHz 52–144）時也會警告。
 - 無線網卡驅動需支援 mesh point 模式（`iw list` 的「Supported interface modes」中有 `mesh point`）。
 - 有線回程只支援 **DSA** 架構的交換器（OpenWrt 21.02 起改用 DSA，但仍有機型使用 swconfig）；swconfig 機型只能用無線回程。
+- LAN 介面（預設 `lan`）必須用 `option device` 指向一個 `type 'bridge'` 的 `config device`（21.02 之後的格式），
+  而且這個橋接**不能**啟用 bridge VLAN filtering（沒有屬於它的 `bridge-vlan` section，LAN 的 device 也不是 `br-lan.N`）；
+  否則即使只用無線也會被拒絕。LAN 的 DHCP section 必須叫 `dhcp.lan`（與 interface 同名）。
 
 ## 安裝
 
@@ -50,9 +53,10 @@ omesh 本身是一個 shell 指令（`/usr/sbin/omesh`），讀取 `/etc/config/
 
 目前沒有發佈到任何套件庫，需自行建置（詳見 [docs/building.md](docs/building.md)）：
 
-- 用 OpenWrt SDK 建置：`scripts/build-sdk.sh`（用法見該腳本開頭的說明）。套件是與架構無關的 shell 腳本（`PKGARCH:=all`），
-  用任何一個 target 的 SDK 建出來的都一樣。
-- 或從本 repo 的 GitHub Actions 工作流程（以 `openwrt/gh-action-sdk` 建置）下載 artifact。CI 至今**尚未執行過**。
+- 用 OpenWrt SDK 建置（Linux）：`scripts/build-sdk.sh 24.10.8` 或 `scripts/build-sdk.sh 25.12.6`（可再加 `target/subtarget`，
+  預設 `x86/64`），套件會複製到 `out/<版本>/`。套件是與架構無關的 shell 腳本（`PKGARCH:=all`），用任何一個 target 的 SDK 建出來的都一樣。
+- 或從本 repo 的 GitHub Actions（`sdk` job，以 `openwrt/gh-action-sdk` 建置）下載 artifact `omesh-24.10.8`／`omesh-25.12.6`。
+  CI 至今**尚未執行過**。
 
 產生的檔名：
 
@@ -61,7 +65,7 @@ omesh 本身是一個 shell 指令（`/usr/sbin/omesh`），讀取 `/etc/config/
 | 24.10 | opkg | `omesh_0.1.0-r1_all.ipk` |
 | 25.12 | apk | `omesh-0.1.0-r1.apk` |
 
-`scripts/mkipk.py` 只是開發用的煙霧測試工具，產生的 `.ipk` **不要拿來發佈或安裝到正式環境**。
+`scripts/mkipk.py` 與 `scripts/mkapk.sh` 是不需要 SDK 的交叉檢查工具，產生的套件**不要拿來發佈**；正式套件一律用 SDK 建置。
 
 ### 2. 把 wpad-basic-* 換成支援 mesh 的版本
 
@@ -158,7 +162,9 @@ omesh status
 
 ### 節點（node）
 
-節點的 LAN 不再提供 DHCP（`dhcp.lan.ignore=1`），管理 IP 改為向閘道取得（`dhcp`）或固定（`static`）。
+節點的 LAN 不再提供任何位址服務：`dhcp.lan.ignore=1`（dnsmasq 的 DHCP），並把 odhcpd 的 `ra`、`dhcpv6`、`ndp`
+（以及原本有的 `dhcpv4`）設為 `disabled`。管理 IP 改為向閘道取得（`dhcp`）或固定（`static`）；原本的 `ipaddr`、`netmask`、
+`ip6assign` 等會依情況刪除或改寫，原值都記錄下來，`omesh remove` 時還原（細節見 [docs/configuration.md](docs/configuration.md)）。
 第一次設定建議用固定 IP，比較容易在套用後找到它：
 
 ```sh
@@ -189,34 +195,87 @@ omesh status
 如果期限內沒有 `confirm`（例如 mesh 沒有連起來，你連不回節點），omesh 會自動還原套用前的設定並重新啟動網路。
 `apply` 會把如何連回節點與確認指令印出來，並記錄在 syslog（`logread -e omesh`）與 `/tmp/omesh/last-apply.log`。
 
-`apply` 的選項：`--rollback-timeout N`（秒）、`--no-rollback`（不建議）、`--no-reload`、`--force`（例如允許移除 LAN 橋接上最後一個有線埠）。
+`apply` 的選項：
+
+- `--rollback-timeout N`：回復期限，N 為 30–3600 秒（預設 180），不接受前導 0（例如 `0300`）。
+- `--no-rollback`：不計時、不需要 confirm（不建議）。與 `--rollback-timeout` 只能擇一。
+- `--no-reload`：只寫入設定，不執行 `reload_config`（要自己執行才生效）。
+- `--force`：允許把 LAN 橋接上最後一個有線埠移出（否則拒絕，以免把自己鎖在外面）。
+
+`apply` 執行期間，SAE 金鑰會以 `uci set` 的指令列參數傳入，所以會短暫出現在 `/proc/<pid>/cmdline`。Linux 的這個檔案權限是所有人可讀（`fs/proc/base.c`：`REG("cmdline", S_IRUGO, ...)`），
+因此 root 與路由器上其他本機帳號（例如服務用的系統帳號）在那一刻都讀得到。
+金鑰不會出現在 `plan` 輸出、記錄檔或狀態檔中；套用後它和一般 Wi-Fi 密碼一樣存在 `/etc/config/wireless`（以及 `/etc/omesh/backup/` 的備份中，權限 600）。
+
+若 `/etc/init.d/omesh` 沒有啟用（`enable`），`apply` 會警告：這時在確認前重新開機**不會**自動還原。`omesh status` 會顯示回復計時器是否在跑。
 
 ## 復原
 
-- `omesh rollback` — 還原最近一次的備份（`/etc/omesh/backup/<時間>/` 中的 `network`、`wireless`、`dhcp`），
-  並重新啟動網路（以及 dnsmasq、odhcpd，若存在）。
-- `omesh remove` — 把 omesh 寫入過的設定全部撤回（依 `/etc/omesh/state` 記錄，還原被改過的原值），之後同樣要 `omesh confirm`。
+- `omesh rollback` — 有待確認的 `apply`／`remove` 時：還原它的備份，並重新啟動網路（以及 dnsmasq、odhcpd，若存在）。
+  沒有待確認的變更時會拒絕（結束碼 6），並列出最新備份的名稱與時間；`omesh rollback --force` 才會還原最新備份，
+  而且會先把目前的設定另存為一份新備份。若只還原了一部分（某個備份檔損壞），結束碼 1，待確認標記保留，重新開機時會再試。
+- `omesh remove` — 把 omesh 寫入過的設定全部撤回（依 `/etc/omesh/state` 記錄，還原被改過的原值），選項與 `apply` 相同，
+  之後同樣要 `omesh confirm`。沒有狀態檔時印出 "nothing to remove" 並以 0 結束；狀態檔格式不認得時以結束碼 3 拒絕，不動它。
 - 要移除套件：先 `omesh remove` 並 `omesh confirm`，再 `opkg remove omesh` 或 `apk del omesh`。
-  移除套件本身不會改動網路設定。
+  **若移除時還有未確認的 `apply`／`remove`**，套件的 prerm 會執行 `omesh rollback --if-pending <token>` 撤銷它，**網路會重新啟動**；
+  請從序列埠主控台或用 `nohup` 執行移除，以免 SSH 斷線中斷移除。升級套件時不會這樣做。除此之外移除套件不改動網路設定；
+  若之前套用過而沒有 `omesh remove`，設定會留在 `/etc/config/` 中。
 
-備份保留最近 3 份，放在 `/etc/omesh/`，sysupgrade 時會保留（透過 `/lib/upgrade/keep.d/omesh`）。
+備份放在 `/etc/omesh/backup/<NNNNNN>-<YYYYmmddTHHMMSSZ>/`（序號加 UTC 時間；序號記在 `/etc/omesh/backup.seq`），
+每份含 `network`、`wireless`、`dhcp`、`state` 與 `manifest`（每行 `<檔名><TAB><位元組數>`）。保留最新 3 份，
+但絕不刪除剛建立的、或待確認標記指向的那一份。`/etc/omesh/` 在 sysupgrade 時會保留（透過 `/lib/upgrade/keep.d/omesh`）。
 注意 sysupgrade 後新映像中預設不含 omesh 與 batman-adv 套件，除非你自行把它們編進映像或升級後重新安裝。
 
 ## 指令與結束碼
 
+`omesh help` 的內容：
+
+```
+Usage: omesh <command> [options]
+
+Commands:
+  check [--force]      validate /etc/config/omesh and the prerequisites
+  plan [--force]       print the uci operations apply would run (key as ***)
+  apply [--no-reload] [--rollback-timeout N | --no-rollback] [--force]
+                       configure the mesh; unless confirmed within N seconds
+                       (default 180, 30..3600) the previous config comes back
+  confirm              keep the applied configuration (stops the rollback)
+  rollback [--force] [--if-pending TOKEN]
+                       restore the backup of the pending apply and restart
+                       the network (--if-pending: only if TOKEN's apply is
+                       still pending). With nothing pending only with
+                       --force: restores the newest backup after saving the
+                       current config as a new backup
+  remove [--no-reload] [--rollback-timeout N | --no-rollback]
+                       undo everything omesh changed (confirm like apply)
+  status               pending apply, batman-adv interfaces, neighbours
+  help                 this text
+
+  --force   allow taking the last wired port out of the LAN bridge
+```
+
 | 指令 | 說明 |
 |---|---|
-| `omesh check` | 驗證設定與前置條件 |
-| `omesh plan` | 列出將執行的 uci 操作，不做變更 |
-| `omesh apply [...]` | 套用並啟動自動回復計時 |
-| `omesh confirm` | 確認，取消自動回復 |
-| `omesh rollback` | 還原最近一次備份 |
-| `omesh remove` | 撤回 omesh 的所有設定 |
-| `omesh status` | 顯示待確認狀態、`batctl if`、`batctl n`、mesh 介面 |
+| `omesh check [--force]` | 驗證設定與前置條件，列出 `ERROR`／`WARN`／`OK`，通過時印 `check passed` |
+| `omesh plan [--force]` | 列出 `apply` 會執行的 uci 操作（金鑰顯示為 `***`），不做變更 |
+| `omesh apply [...]` | 備份、寫入、啟動回復計時、重新載入 |
+| `omesh confirm` | 保留新設定，停止回復計時 |
+| `omesh rollback [--force] [--if-pending TOKEN]` | 還原待確認變更的備份；沒有待確認的變更時需 `--force` |
+| `omesh remove [...]` | 撤回 omesh 的所有設定（同樣需要 confirm） |
+| `omesh status` | 待確認狀態與回復計時器是否在跑、omesh 建立的 section、`batctl if`、`batctl n`、mesh 介面 |
 | `omesh help` | 說明 |
 
-結束碼：`0` 成功、`1` 非預期錯誤、`2` 指令列錯誤、`3` 設定無效（EX_CONFIG）、`4` 缺少前置條件（EX_PREREQ）、
-`5` 套用失敗且已還原（EX_APPLY）、`6` 沒有可還原的備份／沒有待確認的變更（EX_NOBACKUP）、`7` 已有待確認的套用（EX_PENDING）。
+結束碼（`net/omesh/files/usr/lib/omesh/common.sh`）：
+
+| 碼 | 名稱 | 意義 |
+|---|---|---|
+| 0 | EX_OK | 成功 |
+| 1 | EX_ERR | 錯誤：例如拿不到鎖（另一個 omesh 指令在執行）、備份只還原了一部分 |
+| 2 | EX_USAGE | 指令列錯誤 |
+| 3 | EX_CONFIG | 設定被拒絕：`/etc/config/omesh` 或網路設定不符合條件、有未 commit 的 uci 變更、狀態檔格式不認得 |
+| 4 | EX_PREREQ | 缺少前置條件：batman-adv 模組、`batctl`、支援 mesh＋SAE 的 `wpa_supplicant` |
+| 5 | EX_APPLY | 套用失敗，已還原先前的設定 |
+| 6 | EX_NOBACKUP | 沒有可回復或可確認的東西（沒有待確認的變更、沒有備份） |
+| 7 | EX_PENDING | 已有一次套用在等待確認 |
 
 ## 功能
 
@@ -226,12 +285,15 @@ omesh status
 
 - 單一 `bat0`，同時掛上 802.11s 無線介面（每個 `radio` 一個）與乙太網路埠（`eth_port`）。
 - `bat0` 加入 LAN 橋接；回程埠從 LAN 橋接移出。以 `name` 尋找橋接裝置，不依賴 `@device[0]` 的順序。
-- 閘道／節點兩種角色；節點的管理 IP 可為 DHCP 或固定 IP，並停用節點上的 DHCP 伺服器。
+- 閘道／節點兩種角色；節點的管理 IP 可為 DHCP 或固定 IP，並停用節點上的 DHCP（dnsmasq）與 RA／DHCPv6（odhcpd）。
+- 回程埠若是 `wan`／`wan6` 等介面的 `device`，那些介面會被設為 `disabled '1'`（`remove` 時還原）。
+- 橋接埠清單是 list（`list ports`）或 option（`option ports 'lan1 lan2'`）都支援，並保持原本的形式。
 - SAE 加密 mesh；`omesh check` 會拒絕在 `wpa_supplicant` 不支援 mesh 或 SAE 時套用加密設定（避免默默變成不加密）。
 - 固定 `mesh_fwding '0'`（路由交給 batman-adv）。
 - 可設定：`routing_algo`（`BATMAN_IV`／`BATMAN_V`）、`bridge_loop_avoidance`、`gw_mode`、無線與有線硬體介面的 MTU。
 - `check`／`plan`：套用前檢查（頻道固定、國家碼、DFS、wpad 能力、網路埠存在、swconfig、bridge-vlan 等）與預覽。
-- 套用前備份、待確認標記、逾時自動回復；開機時若仍在待確認狀態，會在網路啟動前還原備份。
+- 套用前備份（先 `sync` 到 flash）、待確認標記、逾時自動回復（計時器在重新載入網路之前就啟動）；開機時若仍在待確認狀態，
+  會在網路啟動前還原備份（init script `START=15`）。待確認標記損毀時改還原最新的完整備份；損毀的備份檔不會被還原。
 - `remove` 依狀態檔精確還原被改動的原值。
 - 以 syslog（`logger -t omesh`）與 `/tmp/omesh/last-apply.log` 記錄。
 
@@ -242,10 +304,10 @@ omesh status
 - `BATMAN_V` 可以設定，但未測試；預設為 `BATMAN_IV`。
 - DSA 交換器埠常常最大只能設 MTU 1500（取決於交換器驅動），此時 batman-adv 會對有線回程分片，吞吐量會略降。
   `eth_mtu` 預設留空（不改 MTU）。可用 `ip -d link show lan4` 查看 `maxmtu`。
-- 不支援以 VLAN 在既有埠上承載回程（VLAN backhaul），也不支援已啟用 bridge VLAN filtering 且回程埠出現在 `bridge-vlan` 中的設定。
+- 不支援以 VLAN 在既有埠上承載回程（VLAN backhaul）。LAN 橋接啟用了 bridge VLAN filtering（有 `bridge-vlan` section 或
+  LAN 的 device 是 `br-lan.N`）時，一律拒絕，即使只用無線。
 - 沒有 LuCI 介面；不會自動選頻道；不調整閘道頻寬參數（`gw_bandwidth`）。
-- 節點只設定 `dhcp.<lan>.ignore=1`（停用 dnsmasq 在 LAN 上的 DHCP）。odhcpd 的 IPv6 RA／DHCPv6 是否也因此停止尚未確認，
-  節點可能仍在共用的 LAN 上送出 RA；實機測試時請記錄。
+- 金鑰在 `apply` 期間短暫出現在 `uci` 程序的 `/proc/<pid>/cmdline`，路由器上的本機程序讀得到。
 - 有線與無線並存時，路徑選擇完全由 batman-adv 的路由指標決定；`BATMAN_IV` 的指標不是依鏈路速度，未必總是偏好有線。
 
 ## 文件
