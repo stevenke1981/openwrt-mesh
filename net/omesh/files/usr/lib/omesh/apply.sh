@@ -127,11 +127,15 @@ tx_begin_common() {
 	if [ -f "$PENDING_FILE" ]; then
 		die "$EX_PENDING" "a previous $(pending_get op) is waiting for confirmation: run 'omesh confirm' or 'omesh rollback' first"
 	fi
-	# the log of the pending apply is kept until it is confirmed or rolled back
+	check_uncommitted || exit "$EX_CONFIG"
+}
+
+# log_start: a new last-apply.log, only once the change really runs (a
+# refused command keeps the log of the previous apply)
+log_start() {
 	OMESH_LOGFILE="$OMESH_RUN/last-apply.log"
 	: >"$OMESH_LOGFILE"
 	chmod 600 "$OMESH_LOGFILE"
-	check_uncommitted || exit "$EX_CONFIG"
 }
 
 # svc CMD...: init scripts and reload_config with the usual umask (omesh
@@ -167,6 +171,8 @@ tx_run() {
 		}
 		_key=""
 	fi
+	# every refusal is behind us
+	log_start
 	_bk="$(backup_create)" || die "$EX_APPLY" "could not create a backup in $BACKUP_DIR; nothing was changed"
 	_token="$(new_token)"
 	_deadline=$(($(now) + ROLLBACK))

@@ -196,6 +196,22 @@ echo "MARK-OF-THE-PENDING-APPLY" >>"$R/last-apply.log"
 om_rc 7 "second apply while pending" apply
 assert_contains "$R/last-apply.log" "MARK-OF-THE-PENDING-APPLY" "the pending apply's log was truncated"
 om_rc 0 "confirm" confirm
+# ... nor does an apply refused for uncommitted changes or a bad config
+echo "MARK-OF-THE-LAST-APPLY" >>"$R/last-apply.log"
+uci set network.lan.hostname=x
+om_rc 3 "apply with uncommitted changes" apply
+uci revert network
+assert_contains "$R/last-apply.log" "MARK-OF-THE-LAST-APPLY" "an apply refused for uncommitted changes truncated the log"
+cp "$UCI_CONFIG_DIR/omesh" "$TEST_TMP/omesh.keep"
+uci set omesh.main.role=bogus
+uci commit omesh
+om_rc 3 "apply with a bad role" apply
+cp "$TEST_TMP/omesh.keep" "$UCI_CONFIG_DIR/omesh"
+assert_contains "$R/last-apply.log" "MARK-OF-THE-LAST-APPLY" "an apply refused by check truncated the log"
+# an apply that runs starts a new log
+om_rc 0 "apply (new log)" apply --no-rollback
+assert_not_contains "$R/last-apply.log" "MARK-OF-THE-LAST-APPLY" "a new apply kept the old log"
+assert_contains "$R/last-apply.log" "apply: committed" "the new apply logs"
 
 # --- replace_file's temp file is hidden from uci (dot-prefixed)
 mkdir -p "$TEST_TMP/rf"

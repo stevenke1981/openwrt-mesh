@@ -204,4 +204,23 @@ om_rc 3 "unparsable omesh" check
 assert_contains "$TEST_TMP/out" "uci cannot read $UCI_CONFIG_DIR/omesh" "omesh parse error message"
 cp "$TEST_TMP/omesh.orig" "$UCI_CONFIG_DIR/omesh"
 
+# --- the shipped /etc/config/omesh: role and mesh_id must be set first
+cp "$REPO/net/omesh/files/etc/config/omesh" "$UCI_CONFIG_DIR/omesh"
+uci add_list omesh.main.radio=radio1
+uci set omesh.main.key=correct-horse-battery
+uci commit omesh
+for c in check plan apply; do
+	om_rc 3 "shipped config + radio + key: $c" "$c"
+	cat "$TEST_TMP/out" "$TEST_TMP/err" >"$TEST_TMP/all"
+	assert_contains "$TEST_TMP/all" "option role is required" "shipped config: $c names role"
+done
+[ -e "$TEST_ROOT/etc/omesh/pending" ] && fail "shipped config: apply ran without a role"
+uci set omesh.main.role=gateway
+uci commit omesh
+om_rc 3 "shipped config + role" check
+assert_contains "$TEST_TMP/out" "option mesh_id is required" "shipped config: names mesh_id"
+assert_not_contains "$TEST_TMP/out" "option role is required" "shipped config: role set"
+uci set omesh.main.mesh_id=testmesh
+uci commit omesh
+om_rc 0 "shipped config + role + mesh_id" check
 true

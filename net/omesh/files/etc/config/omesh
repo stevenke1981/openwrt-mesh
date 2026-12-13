@@ -2,10 +2,15 @@
 # Edit, then: omesh check && omesh plan && omesh apply && omesh confirm
 
 config mesh 'main'
-	# gateway (has the uplink, serves DHCP) or node
-	option role 'node'
-	# same on every node: mesh_id, encryption, key, channel/band of the radios
-	option mesh_id 'omesh'
+	# required: gateway (has the uplink, serves DHCP) or node; omesh refuses
+	# to run until it is set, e.g.
+	#option role 'gateway'
+	#option role 'node'
+	option role ''
+	# required with radios, same on every node (as are encryption, key and
+	# the radios' channel/band), 1..32 bytes, e.g.
+	#option mesh_id 'omesh'
+	option mesh_id ''
 	# sae (needs a wpad-mesh-* or full wpad-* package) or none
 	option encryption 'sae'
 	# 8..63 printable ASCII characters
