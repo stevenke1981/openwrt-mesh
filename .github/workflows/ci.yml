@@ -101,6 +101,12 @@ jobs:
           FEEDNAME: omesh
           PACKAGES: omesh
           V: s
+          # The action's shfmt check only formats files/*.init (omesh has none:
+          # its init script is files/etc/init.d/omesh) and then runs
+          # `git -C files diff`, which fails because FEED_DIR=net is mounted
+          # without the repo's .git ("fatal: not a git repository", CI run
+          # 49147349685). The check would compare nothing, so it is off.
+          NO_SHFMT_CHECK: 1
       - name: List packages
         run: find bin/packages -name 'omesh*' -type f -ls
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
