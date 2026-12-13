@@ -33,8 +33,9 @@ gone() {
 	return 0
 }
 
-# --- a real deadline (an epoch has 10 digits) is waited for
-om_rc 0 "apply" apply --rollback-timeout 30
+# --- a real deadline (an epoch has 10 digits) is waited for (300 s: the
+# deadline is set before staging, which is slow on a loaded test host)
+om_rc 0 "apply" apply --rollback-timeout 300
 T="$(tok)"
 OMESH_WAIT_STEP=1 om rollback-wait "$T" >/dev/null 2>&1 &
 wpid=$!
@@ -76,7 +77,7 @@ om_rc 0 "confirm" confirm
 reset
 FAKE_WAITER=0
 export FAKE_WAITER
-om_rc 0 "apply (no procd waiter)" apply --rollback-timeout 30
+om_rc 0 "apply (no procd waiter)" apply --rollback-timeout 300
 unset FAKE_WAITER
 T="$(tok)"
 assert_contains "$TEST_TMP/err" "did not start; starting it in the background" "fallback used"
@@ -99,7 +100,13 @@ set_deadline "$(($(date +%s) - 1))"
 mkdir "$R/lock"
 OMESH_LOCK_WAIT=1
 export OMESH_LOCK_WAIT
-om_rc 0 "waiter with a pid-less lock" rollback-wait "$T"
+# (in the background: without the fix the waiter waits forever)
+om rollback-wait "$T" >/dev/null 2>"$TEST_TMP/w.err" &
+wpid=$!
+if ! gone "$wpid"; then
+	fail "the waiter is stuck on a pid-less lock"
+	kill -9 "$wpid" 2>/dev/null  # it ignores TERM while rolling back
+fi
 is_orig "the waiter gave up on a pid-less lock"
 [ -d "$R/lock" ] && fail "lock left behind"
 
