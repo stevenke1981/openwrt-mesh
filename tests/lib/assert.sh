@@ -5,7 +5,7 @@
 FAILS=0
 
 fail() {
-	echo "  FAIL: $*" >&2
+	printf "  FAIL: %s\n" "$*" >&2
 	FAILS=$((FAILS + 1))
 }
 

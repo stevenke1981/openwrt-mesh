@@ -1,0 +1,29 @@
+# omesh: one batman-adv mesh over 802.11s radios and Ethernet ports.
+# Edit, then: omesh check && omesh plan && omesh apply && omesh confirm
+
+config mesh 'main'
+	# gateway (has the uplink, serves DHCP) or node
+	option role 'node'
+	# same on every node: mesh_id, encryption, key, channel/band of the radios
+	option mesh_id 'omesh'
+	# sae (needs a wpad-mesh-* or full wpad-* package) or none
+	option encryption 'sae'
+	# 8..63 printable ASCII characters
+	option key ''
+	# wifi-device sections that get an 802.11s mesh interface
+	#list radio 'radio1'
+	# Ethernet ports used as wired backhaul (taken out of the LAN bridge)
+	#list eth_port 'lan4'
+	option routing_algo 'BATMAN_IV'
+	option bridge_loop_avoidance '1'
+	option gw_mode 'off'
+	option wifi_mtu '1532'
+	# empty: leave the Ethernet MTU at 1500 (batman-adv fragments)
+	option eth_mtu ''
+	option lan_network 'lan'
+	# node only: how the node gets its LAN address: dhcp or static
+	option node_mgmt ''
+	# node_mgmt static: address with prefix length, optional gateway and DNS
+	option node_ipaddr ''
+	option node_gateway ''
+	#list node_dns '192.168.1.1'
