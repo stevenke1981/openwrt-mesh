@@ -9,7 +9,7 @@ SC="${SHELLCHECK:-shellcheck}"
 files="$(find net scripts tests -type f ! -name '*.py' | sort | while read -r f; do
 	case "$f" in
 	*.sh) echo "$f" ;;
-	*) head -n1 "$f" | grep -q '^#!/bin/sh' && echo "$f" ;;
+	*) if head -n1 "$f" | grep -q '^#!/bin/sh'; then echo "$f"; fi ;;
 	esac
 done)"
 if [ "$SC" != skip ]; then
