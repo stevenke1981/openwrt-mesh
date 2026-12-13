@@ -18,7 +18,9 @@ for K in "$K1" "$K2"; do
 	cp "$TEST_TMP/out" "$TEST_TMP/check.out"
 	om_rc 0 "plan" plan
 	cat "$TEST_TMP/check.out" "$TEST_TMP/err" >>"$TEST_TMP/out"
+	KE="$(printf '%s' "$K" | sed "s/'/'\\\\''/g")"
 	assert_not_contains "$TEST_TMP/out" "$K" "key in check/plan output"
+	assert_not_contains "$TEST_TMP/out" "$KE" "quoted key in check/plan output"
 	assert_contains "$TEST_TMP/out" "uci set wireless.omesh_radio0.key='***'" "plan masks the key"
 
 	om_rc 0 "apply" apply
@@ -33,10 +35,10 @@ for K in "$K1" "$K2"; do
 
 	for f in "$TEST_TMP/apply.out" "$TEST_TMP/apply.err" "$TEST_TMP/out" "$TEST_TMP/err" "$TEST_TMP/calls.log"; do
 		assert_not_contains "$f" "$K" "key in $(basename "$f")"
+		assert_not_contains "$f" "$KE" "quoted key in $(basename "$f")"
 	done
 	# files: only /etc/config/wireless, /etc/config/omesh and backups
-	# raw, and as uci writes it to a file (' as '\'')
-	KE="$(printf '%s' "$K" | sed "s/'/'\\\\''/g")"
+	# raw, and as uci writes it to a file (' as '\'', $KE)
 	{
 		grep -rlF -- "$K" "$TEST_ROOT"
 		grep -rlF -- "$KE" "$TEST_ROOT"
@@ -57,6 +59,14 @@ if modes_supported; then
 else
 	echo "  note: this filesystem ignores chmod; file modes not checked" >&2
 fi
+# other user strings with quotes and backslashes are shown and stored exactly
+M="m'e\\sh \"x\""
+uci set "omesh.main.mesh_id=$M" && uci commit omesh
+om_rc 0 "plan with an odd mesh_id" plan
+assert_contains "$TEST_TMP/out" "uci set wireless.omesh_radio0.mesh_id='m'\\''e\\sh \"x\"'" "mesh_id shown exactly"
+om_rc 0 "apply odd mesh_id" apply --no-rollback
+[ "$(uci get wireless.omesh_radio0.mesh_id)" = "$M" ] || fail "mesh_id not stored exactly"
+
 # never through `uci batch` (no quoting of user strings there)
 assert_not_contains "$FAKEUCI_LOG" "batch" "uci batch used"
 # the key reached uci only as the value of `uci set ...key=` arguments

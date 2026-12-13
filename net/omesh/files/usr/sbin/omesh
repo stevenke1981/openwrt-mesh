@@ -50,8 +50,8 @@ U
 }
 
 usage_error() {
-	echo "omesh: $*" >&2
-	echo "Run 'omesh help' for usage." >&2
+	printf '%s\n' "omesh: $*" >&2
+	printf '%s\n' "Run 'omesh help' for usage." >&2
 	exit "$EX_USAGE"
 }
 

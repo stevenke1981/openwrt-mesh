@@ -30,21 +30,21 @@ NL='
 # log MESSAGE: stderr, syslog (logger -t omesh) and $OMESH_LOGFILE if set.
 # Never pass secrets to it.
 log() {
-	echo "omesh: $*" >&2
-	[ -n "$OMESH_LOGFILE" ] && echo "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null) $*" >>"$OMESH_LOGFILE" 2>/dev/null
+	printf '%s\n' "omesh: $*" >&2
+	[ -n "$OMESH_LOGFILE" ] && printf '%s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null) $*" >>"$OMESH_LOGFILE" 2>/dev/null
 	command -v logger >/dev/null 2>&1 && logger -t omesh -- "$*" 2>/dev/null
 	return 0
 }
 
 # say MESSAGE: user-facing stdout line, also kept in $OMESH_LOGFILE.
 say() {
-	echo "$*"
-	[ -n "$OMESH_LOGFILE" ] && echo "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null) $*" >>"$OMESH_LOGFILE" 2>/dev/null
+	printf '%s\n' "$*"
+	[ -n "$OMESH_LOGFILE" ] && printf '%s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null) $*" >>"$OMESH_LOGFILE" 2>/dev/null
 	return 0
 }
 
 debug() {
-	[ "$OMESH_VERBOSE" = 1 ] && echo "omesh[debug]: $*" >&2
+	[ "$OMESH_VERBOSE" = 1 ] && printf '%s\n' "omesh[debug]: $*" >&2
 	return 0
 }
 

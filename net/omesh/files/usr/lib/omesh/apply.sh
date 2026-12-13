@@ -66,7 +66,7 @@ cmd_check() {
 	_rc=$?
 	print_findings all
 	if [ "$_rc" = 0 ]; then
-		echo "check passed"
+		printf '%s\n' "check passed"
 	fi
 	return "$_rc"
 }
@@ -81,7 +81,7 @@ cmd_plan() {
 	plan_header
 	op_print "$W/ops"
 	commit_list | while IFS= read -r _p; do
-		echo "uci commit $_p"
+		printf '%s\n' "uci commit $_p"
 	done
 	return 0
 }
@@ -91,15 +91,15 @@ plan_header() {
 	_ne=0
 	for _x in $RADIOS; do _nr=$((_nr + 1)); done
 	for _x in $ETH_PORTS; do _ne=$((_ne + 1)); done
-	echo "# omesh plan: role $ROLE, $_nr radio(s), $_ne Ethernet port(s)"
-	[ -n "$BR_SEC" ] && echo "# LAN bridge '$BR_NAME' is network.$BR_SEC"
+	printf '%s\n' "# omesh plan: role $ROLE, $_nr radio(s), $_ne Ethernet port(s)"
+	[ -n "$BR_SEC" ] && printf '%s\n' "# LAN bridge '$BR_NAME' is network.$BR_SEC"
 	return 0
 }
 
 # commit_list: packages to commit (the ones that exist)
 commit_list() {
 	for _p in $CONF_PKGS; do
-		[ -f "$OMESH_CONF/$_p" ] && echo "$_p"
+		[ -f "$OMESH_CONF/$_p" ] && printf '%s\n' "$_p"
 	done
 	return 0
 }

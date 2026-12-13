@@ -47,7 +47,7 @@ bridge_sec() {
 	local s
 	for s in $(d_find "$1" device name "$2"); do
 		if [ "$(d_get "$1" "$s" type)" = bridge ]; then
-			echo "$s"
+			printf '%s\n' "$s"
 			return 0
 		fi
 	done
@@ -201,7 +201,7 @@ backup_create() {
 	for f in $CONF_PKGS; do
 		[ -f "$OMESH_CONF/$f" ] || continue
 		cp "$OMESH_CONF/$f" "$BACKUP_DIR/$name/$f" && chmod 600 "$BACKUP_DIR/$name/$f" || return 1
-		echo "$f" >>"$BACKUP_DIR/$name/manifest.tmp"
+		printf '%s\n' "$f" >>"$BACKUP_DIR/$name/manifest.tmp"
 	done
 	if [ -f "$STATE_FILE" ]; then
 		cp "$STATE_FILE" "$BACKUP_DIR/$name/state" && chmod 600 "$BACKUP_DIR/$name/state" || return 1
@@ -210,7 +210,7 @@ backup_create() {
 	chmod 600 "$BACKUP_DIR/$name/manifest.tmp" &&
 		mv -f "$BACKUP_DIR/$name/manifest.tmp" "$BACKUP_DIR/$name/manifest" || return 1
 	backup_prune
-	echo "$name"
+	printf '%s\n' "$name"
 }
 
 backup_list() { # oldest first
@@ -218,14 +218,14 @@ backup_list() { # oldest first
 	[ -d "$BACKUP_DIR" ] || return 0
 	for b in "$BACKUP_DIR"/*; do
 		b="${b##*/}"
-		is_backup_name "$b" && echo "$b"
+		is_backup_name "$b" && printf '%s\n' "$b"
 	done | sort
 }
 
 backup_newest() {
 	local b
 	b="$(backup_list | tail -n 1)"
-	[ -n "$b" ] && echo "$b"
+	[ -n "$b" ] && printf '%s\n' "$b"
 }
 
 backup_prune() {

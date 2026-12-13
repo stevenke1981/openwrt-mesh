@@ -207,12 +207,12 @@ op_print() {
 	while IFS= read -r _line; do
 		op_split "$_line"
 		case "$_op" in
-		section) echo "uci set $_pkg.$_sec=$_val" ;;
-		set) echo "uci set $_pkg.$_sec.$_opt=$(shq "$_val")" ;;
-		setkey) echo "uci set $_pkg.$_sec.$_opt='***'" ;;
-		add_list | del_list) echo "uci $_op $_pkg.$_sec.$_opt=$(shq "$_val")" ;;
-		delete) echo "uci delete $_pkg.$_sec${_opt:+.$_opt}" ;;
-		comment) echo "# $_val" ;;
+		section) printf '%s\n' "uci set $_pkg.$_sec=$_val" ;;
+		set) printf '%s\n' "uci set $_pkg.$_sec.$_opt=$(shq "$_val")" ;;
+		setkey) printf '%s\n' "uci set $_pkg.$_sec.$_opt='***'" ;;
+		add_list | del_list) printf '%s\n' "uci $_op $_pkg.$_sec.$_opt=$(shq "$_val")" ;;
+		delete) printf '%s\n' "uci delete $_pkg.$_sec${_opt:+.$_opt}" ;;
+		comment) printf '%s\n' "# $_val" ;;
 		esac
 	done <"$1"
 }

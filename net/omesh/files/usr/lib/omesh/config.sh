@@ -13,7 +13,7 @@ ERR_PRE=0
 
 # finding LEVEL CLASS MESSAGE   LEVEL: OK|WARN|ERROR, CLASS: config|prereq
 finding() {
-	echo "$1: $3" >>"$W/findings"
+	printf '%s\n' "$1: $3" >>"$W/findings"
 	if [ "$1" = ERROR ]; then
 		case "$2" in
 		prereq) ERR_PRE=1 ;;
