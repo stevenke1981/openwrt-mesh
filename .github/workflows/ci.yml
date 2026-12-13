@@ -15,6 +15,19 @@
 #          exit 0 and print the bat0 / omesh_m_radio0 / omesh_radio0 lines.
 #          (A container, not a router: no radios, no procd; the batman-adv
 #          check passes on the installed .ko file, see scripts/ci-smoke.sh.)
+#   nosdk  cross-check of the packaging: build the .ipk (scripts/mkipk.py) and
+#          the .apk (scripts/get-apk-tools.sh + scripts/mkapk.sh) WITHOUT the
+#          SDK, releases r1 and r2. The SDK packages stay the release path.
+#   nosdk-install
+#          scripts/test-install.sh in the same rootfs containers: install r1,
+#          check files/modes/conffile, change the conffile, upgrade to r2 (the
+#          change stays), sysupgrade -l, ci-smoke plan, a real `omesh apply`,
+#          then remove: the prerm must roll the unconfirmed apply back. No
+#          check may be skipped.
+#
+# Rootfs images are pinned by digest (Docker Hub registry, 2026-12-14):
+#   openwrt/rootfs:x86-64-24.10.8 sha256:9972a4b4747cd136abd597475d7b88c51a49fd849d0d53f069a2f4bf446061b9
+#   openwrt/rootfs:x86-64-25.12.6 sha256:14401c04218c2e0da0448f099710ada2460636a92395f353351cc616cf3f67af
 name: ci
 
 on:
@@ -109,8 +122,10 @@ jobs:
         include:
           - release: "24.10.8"
             pkg: ipk
+            image: docker.io/openwrt/rootfs:x86-64-24.10.8@sha256:9972a4b4747cd136abd597475d7b88c51a49fd849d0d53f069a2f4bf446061b9
           - release: "25.12.6"
             pkg: apk
+            image: docker.io/openwrt/rootfs:x86-64-25.12.6@sha256:14401c04218c2e0da0448f099710ada2460636a92395f353351cc616cf3f67af
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -120,17 +135,76 @@ jobs:
       - name: Install and run in openwrt/rootfs:x86-64-${{ matrix.release }}
         env:
           PKG: ${{ matrix.pkg }}
-          RELEASE: ${{ matrix.release }}
+          IMAGE: ${{ matrix.image }}
         run: |
           find pkg -type f
           mkdir -p smoke
           # flatten: the artifact keeps the bin/packages/... sub dirs
           find pkg -type f \( -name 'omesh_*.ipk' -o -name 'omesh-*.apk' \) -exec cp {} smoke/ \;
           cp scripts/ci-smoke.sh smoke/
-          # docker.io/openwrt/rootfs tags x86-64-24.10.8 and x86-64-25.12.6 exist
-          # (Docker Hub tag list, 2026-12-13); the image's shell is /bin/ash.
+          # image pinned by digest (see the top of this file); its shell is /bin/ash
           # `plan` must exit 0 with the expected lines (scripts/ci-smoke.sh;
           # the same check runs on the host in tests/cases/91_ci_smoke.sh).
           docker run --rm -e PKG="$PKG" -v "$PWD/smoke:/smoke:ro" \
-            "docker.io/openwrt/rootfs:x86-64-$RELEASE" /bin/ash -c \
+            "$IMAGE" /bin/ash -c \
             '/bin/ash /smoke/ci-smoke.sh install "$PKG" /smoke && /bin/ash /smoke/ci-smoke.sh plan'
+
+  nosdk:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build .ipk and .apk without the SDK (cross-check, not the release path)
+        run: |
+          for r in 1 2; do python3 scripts/mkipk.py --release "$r" --out nosdk; done
+          # apk-tools 3.0.5 from Alpine's GitHub mirror, commit checked; also
+          # installs fakeroot for apk mkpkg
+          APK="$(scripts/get-apk-tools.sh "$RUNNER_TEMP/apk-tools")"
+          export APK
+          for r in 1 2; do PYTHON=python3 scripts/mkapk.sh --release "$r" --out nosdk; done
+          ls -l nosdk
+          (cd nosdk && sha256sum -- *)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: omesh-nosdk
+          path: nosdk/*
+          if-no-files-found: error
+
+  nosdk-install:
+    needs: nosdk
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - release: "24.10.8"
+            image: docker.io/openwrt/rootfs:x86-64-24.10.8@sha256:9972a4b4747cd136abd597475d7b88c51a49fd849d0d53f069a2f4bf446061b9
+            old: omesh_*-r1_all.ipk
+            new: omesh_*-r2_all.ipk
+          - release: "25.12.6"
+            image: docker.io/openwrt/rootfs:x86-64-25.12.6@sha256:14401c04218c2e0da0448f099710ada2460636a92395f353351cc616cf3f67af
+            old: omesh-*-r1.apk
+            new: omesh-*-r2.apk
+    name: nosdk-install (${{ matrix.release }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: omesh-nosdk
+          path: nosdk
+      - name: Install, upgrade, apply and remove in ${{ matrix.image }}
+        env:
+          IMAGE: ${{ matrix.image }}
+          OLD: ${{ matrix.old }}
+          NEW: ${{ matrix.new }}
+        run: |
+          # exactly one file per pattern, or fail (OLD/NEW are globs on purpose)
+          # shellcheck disable=SC2086
+          set -- nosdk/$OLD
+          [ $# -eq 1 ] && [ -f "$1" ] || { echo "need one nosdk/$OLD, got: $*"; exit 1; }
+          old="$1"
+          # shellcheck disable=SC2086
+          set -- nosdk/$NEW
+          [ $# -eq 1 ] && [ -f "$1" ] || { echo "need one nosdk/$NEW, got: $*"; exit 1; }
+          new="$1"
+          docker run --rm -v "$PWD:/w" -w /w "$IMAGE" sh scripts/test-install.sh "$old" "$new"

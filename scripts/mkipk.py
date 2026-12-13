@@ -15,7 +15,8 @@ Modes are written into the tar headers explicitly; file system mode bits are
 never read, so the result is the same on Windows and Linux.
 
 Usage:
-  scripts/mkipk.py [--pkg-dir DIR] [--out DIR]   build DIR/<pkg>_<ver>_all.ipk
+  scripts/mkipk.py [--pkg-dir DIR] [--out DIR] [--release N]
+                                                 build DIR/<pkg>_<ver>-r<N>_all.ipk
   scripts/mkipk.py --list [--pkg-dir DIR]        print "MODE /dest/ ./files/glob [optional]"
 
 The mtime is $SOURCE_DATE_EPOCH, else the last git commit time of the package
@@ -106,7 +107,8 @@ def ipk_depends(depends):
     return ", ".join(deps)
 
 
-def parse_package(text):
+def parse_package(text, release=None):
+    """Package metadata; RELEASE (digits) overrides PKG_RELEASE, e.g. for an upgrade test."""
     meta = {}
     for v in ("PKG_NAME", "PKG_VERSION", "PKG_RELEASE", "PKG_LICENSE", "PKG_MAINTAINER"):
         meta[v] = get_var(text, v)
@@ -116,6 +118,8 @@ def parse_package(text):
         meta[v] = get_var(pkg, v)
     if meta["PKGARCH"] != "all":
         raise MakefileError("PKGARCH must be all, got %r" % meta["PKGARCH"])
+    if release is not None:
+        meta["PKG_RELEASE"] = str(release)
     if not re.fullmatch(r"[0-9]+", meta["PKG_RELEASE"]):
         raise MakefileError("PKG_RELEASE must be an integer, got %r" % meta["PKG_RELEASE"])
     meta["VERSION"] = "%s-r%s" % (meta["PKG_VERSION"], meta["PKG_RELEASE"])
@@ -280,8 +284,8 @@ def control_text(meta, installed_size, mtime):
     return "\n".join(lines) + "\nDescription: " + "\n".join(desc) + "\n"
 
 
-def build(pkg_dir, out_dir, mtime):
-    meta = parse_package(read_makefile(os.path.join(pkg_dir, "Makefile")))
+def build(pkg_dir, out_dir, mtime, release=None):
+    meta = parse_package(read_makefile(os.path.join(pkg_dir, "Makefile")), release)
     tree = stage(pkg_dir, parse_install(meta["install"]))
 
     data = data_tar(tree, mtime)
@@ -340,6 +344,7 @@ def main(argv):
     ap.add_argument("--pkg-dir", default=os.path.join(repo, "net", "omesh"))
     ap.add_argument("--out", default=os.path.join(repo, "out"))
     ap.add_argument("--list", action="store_true", help="print the install rules and exit")
+    ap.add_argument("--release", help="override PKG_RELEASE (digits), e.g. 2 for an upgrade test")
     a = ap.parse_args(argv)
     try:
         if a.list:
@@ -348,7 +353,7 @@ def main(argv):
                 for src in sources:
                     print("%04o %s %s%s" % (mode, dest, src, " optional" if opt else ""))
             return 0
-        out = build(a.pkg_dir, a.out, source_epoch(a.pkg_dir))
+        out = build(a.pkg_dir, a.out, source_epoch(a.pkg_dir), a.release)
     except MakefileError as e:
         print("mkipk: %s" % e, file=sys.stderr)
         return 1
