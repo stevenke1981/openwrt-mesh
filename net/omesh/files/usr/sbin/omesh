@@ -1,16 +1,73 @@
 #!/bin/sh
 # omesh: configure batman-adv over 802.11s and Ethernet backhaul as one mesh.
 OMESH_ROOT="${OMESH_ROOT:-}"
-. "${OMESH_LIB:-$OMESH_ROOT/usr/lib/omesh}/common.sh"
+OMESH_LIB="${OMESH_LIB:-$OMESH_ROOT/usr/lib/omesh}"
+OMESH_SELF="$0"
+# shellcheck source=../lib/omesh/common.sh
+. "$OMESH_LIB/common.sh"
+# shellcheck source=../lib/omesh/ucidump.sh
+. "$OMESH_LIB/ucidump.sh"
+# shellcheck source=../lib/omesh/config.sh
+. "$OMESH_LIB/config.sh"
+# shellcheck source=../lib/omesh/state.sh
+. "$OMESH_LIB/state.sh"
+# shellcheck source=../lib/omesh/plan.sh
+. "$OMESH_LIB/plan.sh"
+# shellcheck source=../lib/omesh/apply.sh
+. "$OMESH_LIB/apply.sh"
+# shellcheck source=../lib/omesh/status.sh
+. "$OMESH_LIB/status.sh"
+
+# backups, state, work files: never readable by others
+umask 077
+LC_ALL=C
+export LC_ALL
 
 usage() {
 	cat <<'U'
 Usage: omesh <command> [options]
-  (skeleton: commands are added by the core package)
+
+Commands:
+  check [--force]      validate /etc/config/omesh and the prerequisites
+  plan [--force]       print the uci operations apply would run (key as ***)
+  apply [--no-reload] [--rollback-timeout N | --no-rollback] [--force]
+                       configure the mesh; unless confirmed within N seconds
+                       (default 180, 30..3600) the previous config comes back
+  confirm              keep the applied configuration (stops the rollback)
+  rollback [--if-pending TOKEN]
+                       restore the newest backup and restart the network
+  remove [--no-reload] [--rollback-timeout N | --no-rollback]
+                       undo everything omesh changed (confirm like apply)
+  status               pending apply, batman-adv interfaces, neighbours
+  help                 this text
+
+  --force   allow taking the last wired port out of the LAN bridge
+
+Exit codes: 0 ok, 1 error, 2 usage, 3 config refused, 4 missing prerequisite,
+  5 apply failed (previous config restored), 6 nothing to roll back/confirm,
+  7 an apply is waiting for confirm
 U
 }
 
-case "${1:-}" in
+usage_error() {
+	echo "omesh: $*" >&2
+	echo "Run 'omesh help' for usage." >&2
+	exit "$EX_USAGE"
+}
+
+cmd="${1:-}"
+[ $# -gt 0 ] && shift
+case "$cmd" in
 -h | --help | help) usage ;;
-*) usage >&2; exit "$EX_USAGE" ;;
+check) cmd_check "$@" ;;
+plan) cmd_plan "$@" ;;
+apply) cmd_apply "$@" ;;
+confirm) cmd_confirm "$@" ;;
+rollback) cmd_rollback "$@" ;;
+remove) cmd_remove "$@" ;;
+status) cmd_status "$@" ;;
+rollback-wait) cmd_rollback_wait "$@" ;;
+boot-guard) cmd_boot_guard "$@" ;;
+'') usage >&2; exit "$EX_USAGE" ;;
+*) usage_error "unknown command '$cmd'" ;;
 esac
