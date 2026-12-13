@@ -5,10 +5,20 @@ cmd_status() {
 	[ $# -eq 0 ] || usage_error "status takes no options"
 	if [ -f "$PENDING_FILE" ]; then
 		_dl="$(pending_get deadline)"
-		is_uint "$_dl" || _dl=0
+		is_num "$_dl" || _dl=0
 		_left=$((_dl - $(now)))
 		[ "$_left" -ge 0 ] || _left=0
-		printf '%s\n' "pending: $(pending_get op) waiting for 'omesh confirm' (rollback in about ${_left} s, backup $(pending_get backup))"
+		if ! pending_valid; then
+			printf '%s\n' "pending: an unreadable marker ($PENDING_FILE): 'omesh rollback' or a reboot restores the newest complete backup"
+		else
+			printf '%s\n' "pending: $(pending_get op) waiting for 'omesh confirm' (rollback in about ${_left} s, backup $(pending_get backup))"
+		fi
+		_tok="$(pending_get token)"
+		if is_token "$_tok" && waiter_alive "$_tok"; then
+			printf '%s\n' "rollback timer: running (pid $(cat "$OMESH_RUN/waiter.$_tok"))"
+		else
+			printf '%s\n' "rollback timer: NOT running: run 'omesh confirm' or 'omesh rollback' (a reboot restores the backup only while $INITD/omesh is enabled)"
+		fi
 	else
 		printf '%s\n' "pending: none"
 	fi

@@ -34,8 +34,12 @@ Commands:
                        configure the mesh; unless confirmed within N seconds
                        (default 180, 30..3600) the previous config comes back
   confirm              keep the applied configuration (stops the rollback)
-  rollback [--if-pending TOKEN]
-                       restore the newest backup and restart the network
+  rollback [--force] [--if-pending TOKEN]
+                       restore the backup of the pending apply and restart
+                       the network (--if-pending: only if TOKEN's apply is
+                       still pending). With nothing pending only with
+                       --force: restores the newest backup after saving the
+                       current config as a new backup
   remove [--no-reload] [--rollback-timeout N | --no-rollback]
                        undo everything omesh changed (confirm like apply)
   status               pending apply, batman-adv interfaces, neighbours

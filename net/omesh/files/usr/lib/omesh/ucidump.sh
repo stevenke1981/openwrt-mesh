@@ -63,6 +63,9 @@ substr($0, 1, 1) == "\t" {
 
 # udump PKG OUT: write the dump of PKG to OUT. rc 1 (and empty OUT) if the
 # package does not exist.
+# rc 0 ok, 1 the config file does not exist, 2 uci cannot read it.
+# OUT.raw holds unmasked secrets for a moment; it lives in the work dir, and
+# work_init purges the work dirs of killed runs.
 udump() {
 	if uci -q -n export "$1" >"$2.raw" 2>/dev/null; then
 		awk -v q="'" "$UDUMP_AWK" "$2.raw" >"$2"
@@ -71,6 +74,7 @@ udump() {
 	fi
 	rm -f "$2.raw"
 	: >"$2"
+	[ -f "$OMESH_CONF/$1" ] && return 2
 	return 1
 }
 
@@ -118,6 +122,16 @@ d_vals() {
 	_DS="$2" _DO="$3" awk -F "$TAB" '
 		($1 == "O" || $1 == "L") && $2 == ENVIRON["_DS"] && $3 == ENVIRON["_DO"] {
 			print substr($0, length($1 $2 $3) + 4)
+		}' "$1"
+}
+
+# d_words DUMP SEC OPT: like d_vals, but every value split on whitespace
+# (netifd reads `option ports 'lan1 lan2'` like a list)
+d_words() {
+	_DS="$2" _DO="$3" awk -F "$TAB" '
+		($1 == "O" || $1 == "L") && $2 == ENVIRON["_DS"] && $3 == ENVIRON["_DO"] {
+			n = split(substr($0, length($1 $2 $3) + 4), w, /[ \t]+/)
+			for (i = 1; i <= n; i++) if (w[i] != "") print w[i]
 		}' "$1"
 }
 

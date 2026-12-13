@@ -81,7 +81,7 @@ is_ipv6ish() {
 # netdev / wifi-device names we accept: [A-Za-z0-9._-], 1..15 chars
 is_ifname() {
 	case "$1" in
-	'' | *[!A-Za-z0-9._-]* | -*) return 1 ;;
+	'' | . | .. | *[!A-Za-z0-9._-]* | -*) return 1 ;;
 	????????????????*) return 1 ;;
 	esac
 	return 0
@@ -96,7 +96,17 @@ is_secname() {
 
 # cfg_list NAME: list (or option) values, one per line
 cfg_list() {
-	d_vals "$W/omesh" main "$1" | grep -v '^$'
+	d_words "$W/omesh" main "$1"
+}
+
+# key_valid KEY: 8..63 printable ASCII characters
+key_valid() {
+	_kl="$(printf '%s' "$1" | wc -c | tr -d ' ')"
+	[ "$_kl" -ge 8 ] && [ "$_kl" -le 63 ] || return 1
+	case "$1" in
+	*[![:print:]]*) return 1 ;;
+	esac
+	return 0
 }
 
 # key_check: validate the key without printing it
@@ -118,10 +128,18 @@ key_check() {
 
 # config_load: read and validate; findings go to $W/findings
 config_load() {
-	if ! udump omesh "$W/omesh"; then
+	udump omesh "$W/omesh"
+	case $? in
+	0) ;;
+	1)
 		finding ERROR config "$OMESH_CONF/omesh does not exist"
 		return 1
-	fi
+		;;
+	*)
+		finding ERROR config "uci cannot read $OMESH_CONF/omesh (syntax error?)"
+		return 1
+		;;
+	esac
 	if [ "$(d_type "$W/omesh" main)" != mesh ]; then
 		finding ERROR config "no 'config mesh main' section in $OMESH_CONF/omesh"
 		return 1
@@ -145,6 +163,7 @@ config_load() {
 	}
 	RADIOS=""
 	ETH_PORTS=""
+	ETH_LINES=""
 	NODE_DNS=""
 	_bad=0
 	for _kind in radio eth_port node_dns; do
@@ -165,7 +184,11 @@ $(cfg_list "$_kind")
 EOF
 		case "$_kind" in
 		radio) RADIOS="$_acc" ;;
-		eth_port) ETH_PORTS="$_acc" ;;
+		eth_port)
+			ETH_PORTS="$_acc"
+			# shellcheck disable=SC2086  # split on purpose (no whitespace in names)
+			ETH_LINES="$(printf '%s\n' $_acc)"
+			;;
 		node_dns) NODE_DNS="$_acc" ;;
 		esac
 	done

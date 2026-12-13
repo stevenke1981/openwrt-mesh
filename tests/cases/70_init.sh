@@ -9,7 +9,9 @@ INIT="$REPO/net/omesh/files/etc/init.d/omesh"
 P="$TEST_ROOT/etc/omesh/pending"
 
 head -n 1 "$INIT" | grep -qx '#!/bin/sh /etc/rc.common' || fail "init script shebang"
-grep -qx 'START=19' "$INIT" || fail "START=19 (before network at 20)"
+# after log (12), before dnsmasq/firewall/dropbear (19), network (20),
+# odhcpd (35) on 24.10 and 25.12
+grep -qx 'START=15' "$INIT" || fail "START=15 (after log 12, before dnsmasq 19)"
 grep -qx 'USE_PROCD=1' "$INIT" || fail "USE_PROCD=1"
 
 # run_init ACTION: source the init script with rc.common/procd stand-ins
