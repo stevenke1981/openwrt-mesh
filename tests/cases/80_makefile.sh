@@ -69,12 +69,26 @@ check(prerm is not None, "prerm defined")
 if prerm is not None:
     lines = prerm.splitlines()
     check(lines and lines[0] == "#!/bin/sh", "prerm starts with #!/bin/sh")
-    check("$${IPKG_INSTROOT}" in prerm, "prerm guarded by $${IPKG_INSTROOT}")
     # 25.12 inlines prerm after default_prerm: an exit would end pre-deinstall.
     check(not re.search(r"\bexit\b", prerm), "prerm has no exit")
-    code = "\n".join(l for l in lines if not l.lstrip().startswith("echo "))
-    for word in ("uci", "wifi", "network", "reload_config", "batctl", "ubus", "rm", "mv", "cp", "sed"):
-        check(not re.search(r"\b%s\b" % re.escape(word), code), "prerm must not run %r" % word)
+    # Contract: everything sits under one guard (live system, real removal).
+    body = [l for l in lines[1:] if l.strip()]
+    check(body and body[0] == 'if [ -z "$${IPKG_INSTROOT}" ] && [ "$${PKG_UPGRADE}" != "1" ]; then'
+          and body[-1] == "fi", "whole prerm guarded by IPKG_INSTROOT and PKG_UPGRADE")
+    # The only command that may change anything: rolling back a pending apply
+    # with the token of the pending marker, and only when the marker exists.
+    code = [l.strip() for l in lines if not l.lstrip().startswith("echo ")]
+    calls = [l for l in code if "/usr/sbin/omesh" in l]
+    check(len(calls) == 1 and 'rollback --if-pending "$${omesh_token}"' in calls[0],
+          "exactly one omesh call, rollback --if-pending TOKEN (got %r)" % calls)
+    check('[ -f /etc/omesh/pending ]' in prerm, "rollback only when /etc/omesh/pending exists")
+    check("sed -n 's/^token=//p' /etc/omesh/pending" in prerm, "token read from the token= line")
+    check(re.search(r"ROLLBACK FAILED.*\n.*/etc/omesh/backup/", prerm), "failure prints how to recover")
+    joined = "\n".join(code)
+    for word in ("uci", "wifi", "reload_config", "batctl", "ubus", "rm", "mv", "cp", "restart",
+                 "/etc/init.d", "remove", "apply", "confirm"):
+        check(not re.search(r"(?<![\w/.-])%s(?![\w-])" % re.escape(word), joined),
+              "prerm code must not run %r" % word)
 
 for b in bad:
     print(b)

@@ -69,16 +69,39 @@ define Package/omesh/install
 	$(if $(wildcard ./files/etc/uci-defaults/*),$(INSTALL_BIN) ./files/etc/uci-defaults/* $(1)/etc/uci-defaults/)
 endef
 
-# Never touches network config. On 24.10 this runs (in a subshell) from
-# default_prerm; on 25.12 it is appended to pre-deinstall after default_prerm,
-# so it must not call exit. Silent in image builds (IPKG_INSTROOT set) and on
-# upgrades.
+# Runs only on a real removal: not in image builds (IPKG_INSTROOT set) and not
+# on upgrades (PKG_UPGRADE=1). Order differs per release:
+#   24.10 opkg: default_prerm runs this text first (in a subshell), then the
+#               init script's stop+disable, which ends the rollback waiter.
+#   25.12 apk:  pre-deinstall runs default_prerm (stop+disable) first, then
+#               this text inlined: it must never call exit.
+# In both cases /usr/sbin/omesh still exists here. The only network change is
+# the rollback of an apply/remove that was never confirmed: otherwise its
+# pending marker would survive the removal and a later reinstall would start
+# the waiter again and restore that (by then old) backup. The waiter and this
+# rollback both use `rollback --if-pending TOKEN` under omesh's lock, so a race
+# between them restores at most once. Must end with status 0 (24.10 returns
+# the status of this text from default_prerm).
 define Package/omesh/prerm
 #!/bin/sh
-if [ -z "$${IPKG_INSTROOT}" ] && [ "$${PKG_UPGRADE}" != "1" ] && [ -f /etc/omesh/state ]; then
-	echo "omesh: the mesh settings omesh applied stay in /etc/config/{network,wireless,dhcp}."
-	echo "omesh: to undo them, run 'omesh remove' before removing the package"
-	echo "omesh: (reinstall omesh to get the command back); backups are in /etc/omesh/backup/."
+if [ -z "$${IPKG_INSTROOT}" ] && [ "$${PKG_UPGRADE}" != "1" ]; then
+	if [ -f /etc/omesh/pending ]; then
+		omesh_token="$$(sed -n 's/^token=//p' /etc/omesh/pending | head -n 1)"
+		echo "omesh: *** an 'omesh apply' or 'omesh remove' was never confirmed ***"
+		echo "omesh: rolling it back before the package is removed (the network restarts)"
+		if [ -n "$${omesh_token}" ] && /usr/sbin/omesh rollback --if-pending "$${omesh_token}"; then
+			echo "omesh: the unconfirmed change was rolled back"
+		else
+			echo "omesh: ROLLBACK FAILED. To recover by hand: copy network, wireless and dhcp" >&2
+			echo "omesh: from the newest directory in /etc/omesh/backup/ to /etc/config/," >&2
+			echo "omesh: delete /etc/omesh/pending, then run /etc/init.d/network restart" >&2
+		fi
+	fi
+	if [ -f /etc/omesh/state ]; then
+		echo "omesh: the mesh settings omesh applied stay in /etc/config/{network,wireless,dhcp}."
+		echo "omesh: to undo them, run 'omesh remove' before removing the package"
+		echo "omesh: (reinstall omesh to get the command back); backups are in /etc/omesh/backup/."
+	fi
 fi
 endef
 

@@ -3,12 +3,18 @@
 # the actions and containers it uses (pinned below), not observed on GitHub.
 #
 # Jobs:
-#   test   shellcheck + host tests under dash and busybox ash (scripts/check.sh)
+#   test   shellcheck + host tests (scripts/check.sh), two legs:
+#          shells: dash and `busybox sh`, host coreutils
+#          busybox-applets: `busybox sh` with every busybox applet first on PATH
+#            (awk, sed, grep, ... as on OpenWrt)
 #   sdk    build the package with the official OpenWrt SDK containers:
 #          24.10.8 -> .ipk (opkg), 25.12.6 -> .apk (apk)
 #   smoke  install the built package into the official OpenWrt rootfs container
-#          of the same release and run `omesh help` and `omesh plan`
-#          (a container, not a router: no radios, no procd, no batman kernel)
+#          of the same release and run scripts/ci-smoke.sh: `omesh help`, then
+#          `omesh plan` against DSA fixture configs with the real uci; it must
+#          exit 0 and print the bat0 / omesh_m_radio0 / omesh_radio0 lines.
+#          (A container, not a router: no radios, no procd; the batman-adv
+#          check passes on the installed .ko file, see scripts/ci-smoke.sh.)
 name: ci
 
 on:
@@ -22,6 +28,17 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: shells
+            shells: dash busybox-ash
+            applets: "0"
+          - leg: busybox-applets
+            shells: busybox-ash
+            applets: "1"
+    name: test (${{ matrix.leg }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install dash, busybox and shellcheck
@@ -35,8 +52,23 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install shellcheck-py==0.11.0.1
       - name: Lint and test
         env:
-          TEST_SHELLS: dash busybox-ash
-        run: SHELLCHECK="$RUNNER_TEMP/venv/bin/shellcheck" PYTHON=python3 scripts/check.sh
+          TEST_SHELLS: ${{ matrix.shells }}
+          APPLETS: ${{ matrix.applets }}
+        run: |
+          if [ "$APPLETS" = 1 ]; then
+            mkdir -p "$RUNNER_TEMP/bb"
+            busybox --install -s "$RUNNER_TEMP/bb"
+            PATH="$RUNNER_TEMP/bb:$PATH"
+            export PATH
+            # make sure the applets really are the ones found first
+            for t in awk sed grep sort find mktemp; do
+              case "$(readlink -f "$(command -v "$t")")" in
+              */busybox) echo "$t -> busybox" ;;
+              *) echo "$t is not busybox: $(command -v "$t")"; exit 1 ;;
+              esac
+            done
+          fi
+          SHELLCHECK="$RUNNER_TEMP/venv/bin/shellcheck" PYTHON=python3 scripts/check.sh
 
   sdk:
     needs: test
@@ -80,6 +112,7 @@ jobs:
           - release: "25.12.6"
             pkg: apk
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: omesh-${{ matrix.release }}
@@ -93,39 +126,11 @@ jobs:
           mkdir -p smoke
           # flatten: the artifact keeps the bin/packages/... sub dirs
           find pkg -type f \( -name 'omesh_*.ipk' -o -name 'omesh-*.apk' \) -exec cp {} smoke/ \;
-          cat >smoke/run.sh <<'EOF'
-          set -u
-          mkdir -p /var/lock
-          if [ "$PKG" = ipk ]; then
-          	opkg update
-          	opkg install /smoke/omesh_*.ipk
-          	echo "opkg install exit $?"
-          	opkg list-installed | grep '^omesh ' || { echo "omesh not installed"; exit 1; }
-          else
-          	apk update
-          	apk add --allow-untrusted /smoke/omesh-*.apk
-          	echo "apk add exit $?"
-          	apk info -e omesh || { echo "omesh not installed"; exit 1; }
-          fi
-          # Install exit codes are only printed: postinst/prerm of omesh and of the
-          # kmod dependency try to start services / load modules, which a container
-          # cannot do. What must work is the installed CLI.
-          omesh help || { echo "omesh help failed"; exit 1; }
-          cat >/etc/config/omesh <<'CFG'
-          config mesh 'main'
-          	option role 'gateway'
-          	option mesh_id 'omesh-ci'
-          	option encryption 'none'
-          	list eth_port 'eth0'
-          	option lan_network 'lan'
-          CFG
-          omesh plan
-          rc=$?
-          echo "omesh plan exit $rc"
-          # 0 ok, 3 EX_CONFIG, 4 EX_PREREQ (no radio/batman/bridge in a container)
-          case "$rc" in 0 | 3 | 4) exit 0 ;; *) exit 1 ;; esac
-          EOF
+          cp scripts/ci-smoke.sh smoke/
           # docker.io/openwrt/rootfs tags x86-64-24.10.8 and x86-64-25.12.6 exist
           # (Docker Hub tag list, 2026-12-13); the image's shell is /bin/ash.
+          # `plan` must exit 0 with the expected lines (scripts/ci-smoke.sh;
+          # the same check runs on the host in tests/cases/91_ci_smoke.sh).
           docker run --rm -e PKG="$PKG" -v "$PWD/smoke:/smoke:ro" \
-            "docker.io/openwrt/rootfs:x86-64-$RELEASE" /bin/ash /smoke/run.sh
+            "docker.io/openwrt/rootfs:x86-64-$RELEASE" /bin/ash -c \
+            '/bin/ash /smoke/ci-smoke.sh install "$PKG" /smoke && /bin/ash /smoke/ci-smoke.sh plan'
