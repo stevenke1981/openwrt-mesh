@@ -16,6 +16,7 @@
 - 回程埠若是其他介面（如 `wan`／`wan6`）的 `device`，該介面設為 `disabled '1'`，`remove` 時還原。
 - SAE 加密 mesh；`wpa_supplicant` 不支援 mesh 或 SAE 時拒絕套用加密設定（避免 OpenWrt 默默改用不加密 mesh）。
 - 固定 `mesh_fwding '0'`，路由完全交給 batman-adv。
+- 套件附的 `/etc/config/omesh` 中 `role`、`mesh_id` 留空，設定前 `check`／`plan`／`apply` 一律拒絕（結束碼 3）；被拒絕的 `apply` 不會清空 `/tmp/omesh/last-apply.log`。
 - 套用流程：備份並 `sync` 後才修改；回復計時（30–3600 秒，預設 180）在重新載入網路之前啟動；`omesh status` 顯示計時器是否在跑；
   init script 未啟用時警告。
 - 開機保護（init script `START=15`，在 network 之前）：未確認的套用在網路啟動前還原；待確認標記損毀時還原最新的完整備份。

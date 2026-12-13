@@ -42,10 +42,15 @@
 
 ```
 config mesh 'main'
-	# gateway (has the uplink, serves DHCP) or node
-	option role 'node'
-	# same on every node: mesh_id, encryption, key, channel/band of the radios
-	option mesh_id 'omesh'
+	# required: gateway (has the uplink, serves DHCP) or node; omesh refuses
+	# to run until it is set, e.g.
+	#option role 'gateway'
+	#option role 'node'
+	option role ''
+	# required with radios, same on every node (as are encryption, key and
+	# the radios' channel/band), 1..32 bytes, e.g.
+	#option mesh_id 'omesh'
+	option mesh_id ''
 	# sae (needs a wpad-mesh-* or full wpad-* package) or none
 	option encryption 'sae'
 	# 8..63 printable ASCII characters
@@ -69,8 +74,8 @@ config mesh 'main'
 	#list node_dns '192.168.1.1'
 ```
 
-注意：這個檔案已寫入 `role 'node'` 與 `mesh_id 'omesh'`。程式本身沒有預設值，但因為檔案裡有，這兩個選項不會被當成「沒設」。
-請一定要把 `mesh_id` 改成你自己的名稱，閘道要把 `role` 改成 `gateway`。
+注意：套件附的檔案中 `role` 與 `mesh_id` 是空的，`omesh check`／`plan`／`apply` 在兩者設定前都會以結束碼 3 拒絕執行，
+避免閘道因為忘了改 `role` 而被設定成節點。請把 `mesh_id` 設成你自己的名稱（所有節點相同），閘道設 `role 'gateway'`、其他設 `role 'node'`。
 
 用 `uci` 修改，例如：
 
