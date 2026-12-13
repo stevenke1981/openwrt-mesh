@@ -1,0 +1,5 @@
+# OpenWrt runs these files on Linux: always LF.
+* text=auto eol=lf
+*.png binary
+*.ipk binary
+*.apk binary

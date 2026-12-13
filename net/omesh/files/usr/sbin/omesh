@@ -1,0 +1,16 @@
+#!/bin/sh
+# omesh: configure batman-adv over 802.11s and Ethernet backhaul as one mesh.
+OMESH_ROOT="${OMESH_ROOT:-}"
+. "${OMESH_LIB:-$OMESH_ROOT/usr/lib/omesh}/common.sh"
+
+usage() {
+	cat <<'U'
+Usage: omesh <command> [options]
+  (skeleton: commands are added by the core package)
+U
+}
+
+case "${1:-}" in
+-h | --help | help) usage ;;
+*) usage >&2; exit "$EX_USAGE" ;;
+esac

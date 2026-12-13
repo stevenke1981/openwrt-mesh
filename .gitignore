@@ -1,0 +1,4 @@
+/out/
+/sdk/
+*.pyc
+__pycache__/
