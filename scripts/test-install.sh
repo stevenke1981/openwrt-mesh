@@ -115,8 +115,11 @@ check_installed() {
 			grep -qx "$conf" || fail "$conf is not a conffile in /usr/lib/opkg/status"
 		ok "$conf is a conffile (/usr/lib/opkg/status)"
 	fi
-	ls /etc/rc.d/S19omesh >/dev/null 2>&1 || fail "/etc/rc.d/S19omesh missing: default_postinst did not enable the init script"
-	ok "init script enabled (S19)"
+	omesh_start="$(sed -n 's/^START=//p' /etc/init.d/omesh)"
+	[ -n "$omesh_start" ] || fail "/etc/init.d/omesh has no START="
+	ls "/etc/rc.d/S${omesh_start}omesh" >/dev/null 2>&1 ||
+		fail "/etc/rc.d/S${omesh_start}omesh missing: default_postinst did not enable the init script"
+	ok "init script enabled (S${omesh_start})"
 	$bin help >/dev/null || fail "$bin help failed"
 	ok "$bin help"
 }
