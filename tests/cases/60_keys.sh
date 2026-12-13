@@ -51,14 +51,10 @@ done
 # a backup of the configured state holds the key; it must be private
 grep -lF -- "$(printf '%s' "$K1" | sed "s/'/'\\\\''/g")" "$TEST_ROOT"/etc/omesh/backup/*/wireless >/dev/null ||
 	fail "expected the first key in a backup"
-if modes_supported; then
-	for f in "$TEST_ROOT"/etc/omesh/backup/*/wireless; do
-		[ "$(file_mode "$f")" = "-rw-------" ] || fail "backup $f is not mode 600"
-	done
-	[ "$(file_mode "$TEST_ROOT/etc/omesh")" = "drwx------" ] || fail "/etc/omesh is not 700"
-else
-	echo "  note: this filesystem ignores chmod; file modes not checked" >&2
-fi
+for f in "$TEST_ROOT"/etc/omesh/backup/*/wireless; do
+	assert_mode "$f" "-rw-------" "backup with the key"
+done
+assert_mode "$TEST_ROOT/etc/omesh" "drwx------" "/etc/omesh"
 # other user strings with quotes and backslashes are shown and stored exactly
 M="m'e\\sh \"x\""
 uci set "omesh.main.mesh_id=$M" && uci commit omesh
@@ -72,4 +68,37 @@ assert_not_contains "$FAKEUCI_LOG" "batch" "uci batch used"
 # the key reached uci only as the value of `uci set ...key=` arguments
 grep -F -- "$K2" "$FAKEUCI_LOG" | grep -v '^set wireless\.omesh_radio[01]\.key=' | grep -v '^set omesh\.main\.key=' >"$TEST_TMP/argv" 
 [ -s "$TEST_TMP/argv" ] && fail "key in other uci argv: $(cat "$TEST_TMP/argv")"
+
+# the key is validated again right before it is written: a key that turned
+# invalid after the checks (8th..: 'short') changes nothing
+uci set "omesh.main.key=$K1" && uci commit omesh
+mv "$TEST_BIN/uci" "$TEST_BIN/uci.real"
+cat >"$TEST_BIN/uci" <<EOS
+#!/bin/sh
+if [ "\$*" = "-q get omesh.main.key" ]; then
+	n="\$(cat "$TEST_TMP/keyreads" 2>/dev/null || echo 0)"
+	n=\$((n + 1))
+	echo "\$n" >"$TEST_TMP/keyreads"
+	if [ "\$n" -ge 2 ]; then
+		echo short
+		exit 0
+	fi
+fi
+exec "$TEST_BIN/uci.real" "\$@"
+EOS
+chmod +x "$TEST_BIN/uci"
+rm -f "$TEST_TMP/keyreads"
+uci set omesh.main.mesh_id=othermesh && uci commit omesh
+snapshot before_short
+ls "$TEST_ROOT/etc/omesh/backup" >"$TEST_TMP/backups.before"
+om_rc 3 "key turned invalid before staging" apply --no-rollback
+mv "$TEST_BIN/uci.real" "$TEST_BIN/uci"
+assert_contains "$TEST_TMP/err" "changed while omesh was running" "re-validation message"
+assert_not_contains "$TEST_TMP/err" "short" "the key in a message"
+for f in network wireless dhcp; do
+	same_files "$TEST_TMP/snap.before_short/$f" "$UCI_CONFIG_DIR/$f" "invalid key: $f changed"
+done
+ls "$TEST_ROOT/etc/omesh/backup" >"$TEST_TMP/backups.after"
+same_files "$TEST_TMP/backups.before" "$TEST_TMP/backups.after" "invalid key: a backup was made"
+[ -f "$TEST_ROOT/etc/omesh/pending" ] && fail "invalid key: marker written"
 true

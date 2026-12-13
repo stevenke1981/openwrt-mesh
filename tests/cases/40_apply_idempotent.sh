@@ -90,6 +90,57 @@ assert_uci "lan2 lan3 lan4" network.@device[0].ports "lan1 stays removed, lan4 b
 assert_uci mine network.lan.hostname "user option kept"
 assert_rc 1 "bat0 gone" -- uci -q get network.bat0
 
+# --- br-lan ports in the option form: apply keeps the form, remove restores it
+restore_orig
+fx_network_dsa_opt_ports
+exports orig_opt
+fx_omesh gateway "radio1" "lan4"
+apply_ok "option ports"
+assert_contains "$UCI_CONFIG_DIR/network" "	option ports 'lan1 lan2 lan3 bat0'" "option form kept, lan4 out, bat0 in"
+assert_not_contains "$UCI_CONFIG_DIR/network" "list ports" "no list form"
+snapshot opt1
+apply_ok "option ports again"
+same_files "$TEST_TMP/snap.opt1/network" "$UCI_CONFIG_DIR/network" "option ports: re-apply differs"
+om_rc 0 "option ports: remove" remove --no-rollback
+exports removed_opt
+same_files "$TEST_TMP/exp.orig_opt" "$TEST_TMP/exp.removed_opt" "option ports: remove did not restore the option form"
+# a port the user took out after apply stays out
+apply_ok "option ports 2"
+uci set network.@device[0].ports='lan1 lan2 bat0'
+uci commit network
+om_rc 0 "option ports: remove after user edit" remove --no-rollback
+assert_contains "$UCI_CONFIG_DIR/network" "	option ports 'lan1 lan2 lan4'" "option ports: lan3 stays out, lan4 back"
+
+# --- a state record whose section is gone: remove skips it, undoes the rest
+restore_orig
+fx_omesh node "radio1" "lan4" "option node_mgmt 'dhcp'"
+apply_ok "vanish"
+uci delete dhcp.lan
+uci delete network.omesh_e_lan4
+uci commit dhcp
+uci commit network
+om_rc 0 "remove with vanished sections" remove --no-rollback
+assert_contains "$TEST_TMP/err" "dhcp.lan no longer exists" "vanished section noted"
+assert_rc 1 "bat0 gone after vanish" -- uci -q get network.bat0
+assert_uci static network.lan.proto "lan proto restored"
+[ -e "$TEST_ROOT/etc/omesh/state" ] && fail "state left after remove with vanished sections"
+
+# --- a state file of an unknown format: remove and apply refuse, file kept
+restore_orig
+apply_ok "unknown state"
+printf 'omesh-state\t9\nsec\tnetwork\tbat0\n' >"$TEST_ROOT/etc/omesh/state"
+cp "$TEST_ROOT/etc/omesh/state" "$TEST_TMP/state.unknown"
+snapshot unknown
+om_rc 3 "remove with an unknown state format" remove --no-rollback
+assert_contains "$TEST_TMP/err" "unknown format" "unknown format message"
+same_files "$TEST_TMP/state.unknown" "$TEST_ROOT/etc/omesh/state" "remove touched the unknown state"
+om_rc 3 "apply with an unknown state format" apply --no-rollback
+same_files "$TEST_TMP/state.unknown" "$TEST_ROOT/etc/omesh/state" "apply touched the unknown state"
+for f in network wireless dhcp; do
+	same_files "$TEST_TMP/snap.unknown/$f" "$UCI_CONFIG_DIR/$f" "unknown state: $f changed"
+done
+restore_orig
+
 # --- --no-reload does not reload; default does
 : >"$TEST_TMP/calls.log"
 apply_ok "no reload" --no-reload

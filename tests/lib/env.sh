@@ -28,6 +28,16 @@ setup_env() {
 exec "$PYTHON" "$REPO/tests/lib/fakeuci.py" "\$@"
 EOS
 	chmod +x "$TEST_BIN/uci"
+	# TEST_SHELL may be several words ("busybox sh"): one wrapper, so every
+	# caller can use "$OMESH_SH" quoted
+	cat >"$TEST_BIN/omesh-sh" <<EOS
+#!/bin/sh
+exec ${TEST_SHELL:-sh} "\$@"
+EOS
+	chmod +x "$TEST_BIN/omesh-sh"
+	OMESH_SH="$TEST_BIN/omesh-sh"
+	TEST_PID=$$
+	export OMESH_SH TEST_PID
 	PATH="$TEST_BIN:$PATH"
 	export PATH
 }
@@ -93,19 +103,27 @@ omesh_env() {
 	setup_env
 	fake_cmd logger
 	fake_cmd batctl
-	fake_cmd reload_config
+	# reload_config: logs whether omesh still held its lock and the umask
+	cat >"$TEST_BIN/reload_config" <<'EOS'
+#!/bin/sh
+lk=free
+[ -d "$TEST_ROOT/tmp/omesh/lock" ] && lk=held
+echo "reload_config $* lock=$lk umask=$(umask)" >>"$TEST_TMP/calls.log"
+exit 0
+EOS
+	chmod +x "$TEST_BIN/reload_config"
 	fake_iw 1
 	fake_wpa 0 0
-	for _s in omesh network dnsmasq odhcpd; do
+	for _s in network dnsmasq odhcpd; do
 		fake_at "$TEST_ROOT/etc/init.d/$_s"
 	done
+	fake_initd_omesh
 	mkdir -p "$TEST_ROOT/sys/module/batman_adv"
 	for _d in lan1 lan2 lan3 lan4 wan eth0 eth1; do
 		mkdir -p "$TEST_ROOT/sys/class/net/$_d"
 	done
 	OMESH="$REPO/net/omesh/files/usr/sbin/omesh"
-	OMESH_SH="${TEST_SHELL:-sh}"
-	export OMESH OMESH_SH
+	export OMESH
 	# /usr/sbin/omesh inside the root, for the init script
 	mkdir -p "$TEST_ROOT/usr/sbin"
 	cat >"$TEST_ROOT/usr/sbin/omesh" <<EOS
@@ -116,6 +134,28 @@ EOS
 }
 
 # om ARGS...: run the CLI under the shell being tested
+# fake_initd_omesh: /etc/init.d/omesh as procd would behave. start: the
+# waiter "runs" (its pid file names the long-lived test shell) unless
+# FAKE_WAITER=0; stop: it is gone. enabled: rc FAKE_ENABLED (default 0).
+fake_initd_omesh() {
+	mkdir -p "$TEST_ROOT/etc/init.d"
+	cat >"$TEST_ROOT/etc/init.d/omesh" <<'EOS'
+#!/bin/sh
+echo "/etc/init.d/omesh $*" >>"$TEST_TMP/calls.log"
+echo "umask $(umask)" >>"$TEST_TMP/umask.log"
+run="$TEST_ROOT/tmp/omesh"
+case "$1" in
+start)
+	tok="$(sed -n 's/^token=//p' "$TEST_ROOT/etc/omesh/pending" 2>/dev/null)"
+	[ -n "$tok" ] && [ "${FAKE_WAITER:-1}" = 1 ] && echo "$TEST_PID" >"$run/waiter.$tok"
+	;;
+stop) rm -f "$run"/waiter.* ;;
+enabled) exit "${FAKE_ENABLED:-0}" ;;
+esac
+exit 0
+EOS
+	chmod +x "$TEST_ROOT/etc/init.d/omesh"
+}
 om() {
 	"$OMESH_SH" "$OMESH" "$@"
 }
@@ -137,10 +177,37 @@ file_mode() {
 	ls -ld "$1" | cut -c1-10
 }
 
-# modes_supported: does this host filesystem keep chmod 600?
+# modes_supported: does this host filesystem keep chmod 600? Probed once
+# per case. On Linux it must (CI): there a failed probe is a test failure,
+# so mode checks never pass silently.
+MODES_OK=""
 modes_supported() {
-	: >"$TEST_TMP/modecheck" && chmod 600 "$TEST_TMP/modecheck" &&
-		[ "$(file_mode "$TEST_TMP/modecheck")" = "-rw-------" ]
+	if [ -z "$MODES_OK" ]; then
+		MODES_OK=0
+		if : >"$TEST_TMP/modecheck" && chmod 600 "$TEST_TMP/modecheck" &&
+			[ "$(file_mode "$TEST_TMP/modecheck")" = "-rw-------" ]; then
+			MODES_OK=1
+		elif [ "$(uname -s)" = Linux ]; then
+			fail "chmod 600 did not stick on Linux: mode checks cannot run"
+		else
+			echo "  note: this filesystem ignores chmod; file modes not checked" >&2
+		fi
+	fi
+	[ "$MODES_OK" = 1 ]
+}
+
+# newest_backup: name of the newest backup dir (highest sequence number)
+newest_backup() {
+	find "$TEST_ROOT/etc/omesh/backup" -mindepth 1 -maxdepth 1 -type d | sed 's|.*/||' | sort -n | tail -n 1
+}
+
+# assert_mode PATH MODE MESSAGE: ls -ld mode column (skipped only where
+# modes_supported says the host cannot keep modes)
+assert_mode() {
+	modes_supported || return 0
+	[ -e "$1" ] || { fail "$3: $1 missing"; return 0; }
+	[ "$(file_mode "$1")" = "$2" ] || fail "$3: $1 is $(file_mode "$1"), want $2"
+	return 0
 }
 
 # write_config PKG: copy stdin to the UCI config file PKG.
@@ -221,6 +288,14 @@ fx_network_dsa_list_ip() {
 	fx_network_dsa
 	sed "s|	option ipaddr '192.168.1.1'|	list ipaddr '192.168.1.1/24'|; /option netmask '255.255.255.0'/d" \
 		"$UCI_CONFIG_DIR/network" >"$TEST_TMP/n" && mv "$TEST_TMP/n" "$UCI_CONFIG_DIR/network"
+}
+
+# br-lan ports in the option form (whitespace separated; netifd accepts it)
+fx_network_dsa_opt_ports() {
+	fx_network_dsa
+	awk '
+		/^\tlist ports / { if (!done) print "\toption ports '"'"'lan1 lan2 lan3 lan4'"'"'"; done = 1; next }
+		{ print }' "$UCI_CONFIG_DIR/network" >"$TEST_TMP/n" && mv "$TEST_TMP/n" "$UCI_CONFIG_DIR/network"
 }
 
 # single-port device: br-lan has only eth0

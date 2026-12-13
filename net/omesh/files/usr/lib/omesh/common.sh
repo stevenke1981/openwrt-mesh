@@ -78,6 +78,16 @@ is_uint() {
 	return 0
 }
 
+# is_num VALUE: decimal integer without sign, at most 18 digits (epoch
+# seconds, sizes, pids; shell arithmetic is 64-bit on ash and dash)
+is_num() {
+	case "$1" in
+	'' | *[!0-9]*) return 1 ;;
+	???????????????????*) return 1 ;;
+	esac
+	return 0
+}
+
 now() {
 	date +%s
 }
@@ -97,17 +107,38 @@ mkdir_private() {
 W=""
 LOCK_HELD=0
 
+WAITER_PIDFILE=""
+
 cleanup() {
 	[ -n "$W" ] && [ -d "$W" ] && rm -rf "$W"
 	W=""
+	[ -n "$WAITER_PIDFILE" ] && rm -f "$WAITER_PIDFILE"
+	WAITER_PIDFILE=""
 	lock_release
+	return 0
+}
+
+# work_purge: remove work dirs of omesh runs that died (SIGKILL, power
+# loss leaves none: tmpfs). Only $OMESH_RUN/work.<pid>.* whose pid is gone.
+work_purge() {
+	local d p
+	for d in "$OMESH_RUN"/work.*.*; do
+		[ -d "$d" ] || continue
+		p="${d#"$OMESH_RUN"/work.}"
+		p="${p%%.*}"
+		is_num "$p" || continue
+		[ "$p" = "$$" ] && continue
+		kill -0 "$p" 2>/dev/null && continue
+		rm -rf "$d"
+	done
 	return 0
 }
 
 # work_init: private temp dir $W on tmpfs, removed on exit
 work_init() {
 	mkdir_private "$OMESH_RUN" || die "$EX_ERR" "cannot create $OMESH_RUN"
-	W="$(mktemp -d "$OMESH_RUN/work.XXXXXX")" || die "$EX_ERR" "cannot create a work dir"
+	work_purge
+	W="$(mktemp -d "$OMESH_RUN/work.$$.XXXXXX")" || die "$EX_ERR" "cannot create a work dir"
 	chmod 700 "$W"
 	trap cleanup EXIT
 	trap 'exit 129' HUP
@@ -137,7 +168,17 @@ lock_acquire() { # [timeout_seconds]
 			rmdir "$_ld" 2>/dev/null
 			continue
 		fi
-		[ "$_lt" -gt 0 ] || return 1
+		if [ "$_lt" -le 0 ]; then
+			# the holder writes its pid right after mkdir: still no pid after
+			# the whole timeout means it was killed in between
+			if [ -z "$_lp" ]; then
+				log "removing stale lock without a pid"
+				rm -f "$_ld/pid"
+				rmdir "$_ld" 2>/dev/null
+				continue
+			fi
+			return 1
+		fi
 		_lt=$((_lt - 1))
 		sleep 1
 	done
@@ -153,17 +194,24 @@ lock_release() {
 
 # ---------------------------------------------------------------- files
 
-# new_token: 16 hex chars from /dev/urandom
+# new_token: the kernel's random uuid; fallback: hexdump/od of /dev/urandom
+# (busybox may have neither), then pid + time
 new_token() {
-	_tok="$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
-	[ -n "$_tok" ] || _tok="$$$(date +%s)"
+	_tok=""
+	_tu="$OMESH_ROOT/proc/sys/kernel/random/uuid"
+	_tr="$OMESH_ROOT/dev/urandom"
+	[ -r "$_tu" ] && _tok="$(tr -d '-' <"$_tu" 2>/dev/null)"
+	case "$_tok" in '' | *[!0-9a-f]*) _tok="$(hexdump -n 16 -e '16/1 "%02x"' "$_tr" 2>/dev/null)" ;; esac
+	case "$_tok" in '' | *[!0-9a-f]*) _tok="$(od -An -N16 -tx1 "$_tr" 2>/dev/null | tr -d ' \n')" ;; esac
+	case "$_tok" in '' | *[!0-9a-f]*) _tok="$$$(date +%s)" ;; esac
 	printf '%s' "$_tok"
 }
 
 # replace_file SRC DEST: DEST gets SRC's content via a temp file in DEST's
 # dir + mv (atomic). An existing DEST keeps its mode.
 replace_file() {
-	_rt="$2.omesh-tmp.$$"
+	# dot-prefixed: uci never reads it as a config package
+	_rt="${2%/*}/.${2##*/}.omesh-tmp.$$"
 	rm -f "$_rt"
 	if [ -e "$2" ]; then
 		if ! { cp -p "$2" "$_rt" && cat "$1" >"$_rt"; }; then

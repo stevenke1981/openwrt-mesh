@@ -25,6 +25,9 @@ assert_contains "$TEST_TMP/calls.log" "/etc/init.d/omesh start" "waiter armed"
 assert_contains "$TEST_TMP/out" "omesh confirm" "tells how to confirm"
 grep -q "^backup=[0-9]" "$P" || fail "pending names a backup"
 grep -q "^deadline=[0-9]" "$P" || fail "pending has a deadline"
+assert_mode "$P" "-rw-------" "pending marker"
+assert_mode "$TEST_ROOT/tmp/omesh/last-apply.log" "-rw-------" "last-apply.log"
+assert_mode "$TEST_ROOT/tmp/omesh" "drwx------" "run dir"
 
 # --- second apply / remove while pending
 om_rc 7 "second apply while pending" apply
@@ -99,26 +102,40 @@ done
 [ -z "$(uci changes network)$(uci changes wireless)$(uci changes dhcp)" ] || fail "staged changes left after staging failure"
 [ -f "$P" ] && fail "pending left after a staging failure"
 
-# --- plain rollback (nothing pending): newest backup
+# --- plain rollback (nothing pending): only with --force, after a safety
+# backup; the name and age of the backup are shown
 om_rc 0 "apply 4" apply
 om_rc 0 "confirm 4" confirm
-om_rc 0 "rollback without pending" rollback
+snapshot confirmed4
+: >"$TEST_TMP/calls.log"
+om_rc 6 "rollback without pending and without --force" rollback
+assert_contains "$TEST_TMP/err" "rollback --force" "tells about --force"
+newest="$(newest_backup)"
+assert_contains "$TEST_TMP/err" "newest backup is $newest" "names the backup"
+for f in network wireless dhcp; do
+	same_files "$TEST_TMP/snap.confirmed4/$f" "$UCI_CONFIG_DIR/$f" "rollback without --force changed $f"
+done
+assert_not_contains "$TEST_TMP/calls.log" "network restart" "rollback without --force restarted the network"
+om_rc 0 "rollback --force without pending" rollback --force
 for f in network wireless dhcp; do
 	same_files "$TEST_TMP/snap.before_fail/$f" "$UCI_CONFIG_DIR/$f" "rollback restored the wrong backup ($f)"
+done
+safety="$(newest_backup)"
+assert_contains "$TEST_TMP/out" "saved as backup $safety" "safety backup named"
+for f in network wireless dhcp; do
+	same_files "$TEST_TMP/snap.confirmed4/$f" "$TEST_ROOT/etc/omesh/backup/$safety/$f" "safety backup does not hold the confirmed $f"
 done
 
 # --- backups: newest 3 kept, mode 600 in a 700 dir (where the host has modes)
 n=0
 for b in "$TEST_ROOT"/etc/omesh/backup/*; do [ -d "$b" ] && n=$((n + 1)); done
 [ "$n" = 3 ] || fail "expected 3 backups, got $n"
-if modes_supported; then
-	for f in "$TEST_ROOT"/etc/omesh/backup/*/* "$TEST_ROOT/etc/omesh/state"; do
-		[ "$(file_mode "$f")" = "-rw-------" ] || fail "mode of $f"
-	done
-	[ "$(file_mode "$TEST_ROOT/etc/omesh/backup")" = "drwx------" ] || fail "mode of backup dir"
-else
-	echo "  note: this filesystem ignores chmod; file modes not checked" >&2
-fi
+for f in "$TEST_ROOT"/etc/omesh/backup/*/* "$TEST_ROOT/etc/omesh/state"; do
+	assert_mode "$f" "-rw-------" "backup/state file"
+done
+for d in "$TEST_ROOT"/etc/omesh/backup "$TEST_ROOT"/etc/omesh/backup/*/ "$TEST_ROOT/etc/omesh"; do
+	assert_mode "${d%/}" "drwx------" "backup dir"
+done
 
 # --- boot guard
 restore() { for f in network wireless dhcp; do cp "$TEST_TMP/snap.orig/$f" "$UCI_CONFIG_DIR/$f"; done; rm -rf "$TEST_ROOT/etc/omesh"; }

@@ -4,7 +4,9 @@
 # Nothing else here touches the network configuration.
 
 # shellcheck disable=SC2034  # read by /etc/rc.common
-START=19
+# after boot (10) and log (12), before dnsmasq/firewall/dropbear (19),
+# network (20) and odhcpd (35), the same on 24.10 and 25.12
+START=15
 # shellcheck disable=SC2034
 USE_PROCD=1
 
@@ -13,7 +15,7 @@ OMESH_BIN="$OMESH_ROOT/usr/sbin/omesh"
 OMESH_PENDING="$OMESH_ROOT/etc/omesh/pending"
 
 boot() {
-	# S19 runs before the network (S20): restore the backup of an apply
+	# S15 runs before the network (S20): restore the backup of an apply
 	# that was never confirmed, drop a pending marker whose backup is gone
 	"$OMESH_BIN" boot-guard
 	start "$@"

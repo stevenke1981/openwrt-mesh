@@ -16,6 +16,9 @@ om_rc 2 "unknown apply option" apply --bogus
 om_rc 2 "timeout too small" apply --rollback-timeout 5
 om_rc 2 "timeout not a number" apply --rollback-timeout x
 om_rc 2 "timeout missing" apply --rollback-timeout
+om_rc 2 "timeout with a leading zero (octal in ash arithmetic)" apply --rollback-timeout 0300
+om_rc 2 "rollback-wait with a bad token" rollback-wait '../x'
+om_rc 2 "rollback --if-pending with a bad token" rollback --if-pending 'a b'
 om_rc 2 "both rollback options" apply --no-rollback --rollback-timeout 60
 om_rc 2 "if-pending without token" rollback --if-pending
 om_rc 2 "confirm takes no options" confirm now

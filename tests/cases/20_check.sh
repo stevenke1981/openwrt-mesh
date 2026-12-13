@@ -160,4 +160,48 @@ exports after
 same_files "$TEST_TMP/exp.before" "$TEST_TMP/exp.after" "check changed the config"
 [ -e "$TEST_ROOT/etc/omesh" ] && fail "check created /etc/omesh"
 [ -z "$(uci changes network)$(uci changes wireless)" ] || fail "check left staged changes"
+
+# --- channel '0' is not a fixed channel
+fx_all
+cp "$UCI_CONFIG_DIR/wireless" "$TEST_TMP/wireless.orig"
+uci set wireless.radio1.channel=0
+uci commit wireless
+good
+om_rc 3 "channel 0 refused" check
+assert_contains "$TEST_TMP/out" "radio 'radio1': channel is '0'" "channel 0 message"
+cp "$TEST_TMP/wireless.orig" "$UCI_CONFIG_DIR/wireless"
+
+# --- eth_port '.' and '..' are not device names
+for bad in . ..; do
+	fx_omesh node "radio1" "$bad" "option node_mgmt 'dhcp'"
+	om_rc 3 "eth_port '$bad' refused" check
+	assert_contains "$TEST_TMP/out" "eth_port '$bad' is not a valid network device name" "eth_port '$bad' message"
+done
+
+# --- a gateway without dhcp.<lan> is warned about
+cp "$UCI_CONFIG_DIR/dhcp" "$TEST_TMP/dhcp.orig"
+uci delete dhcp.lan
+uci commit dhcp
+fx_omesh gateway "radio1" "lan4"
+om_rc 0 "gateway without dhcp.lan" check
+assert_contains "$TEST_TMP/out" "WARN: role 'gateway' but there is no dhcp.lan section" "gateway dhcp warning"
+cp "$TEST_TMP/dhcp.orig" "$UCI_CONFIG_DIR/dhcp"
+
+# --- a config uci cannot parse is not "missing"
+good
+cp "$UCI_CONFIG_DIR/network" "$TEST_TMP/network.orig"
+printf 'config interface lan
+	garbage here
+' >>"$UCI_CONFIG_DIR/network"
+om_rc 3 "unparsable network" check
+assert_contains "$TEST_TMP/out" "uci cannot read $UCI_CONFIG_DIR/network" "network parse error message"
+assert_not_contains "$TEST_TMP/out" "network does not exist" "parse error reported as missing"
+cp "$TEST_TMP/network.orig" "$UCI_CONFIG_DIR/network"
+cp "$UCI_CONFIG_DIR/omesh" "$TEST_TMP/omesh.orig"
+printf 'garbage here
+' >>"$UCI_CONFIG_DIR/omesh"
+om_rc 3 "unparsable omesh" check
+assert_contains "$TEST_TMP/out" "uci cannot read $UCI_CONFIG_DIR/omesh" "omesh parse error message"
+cp "$TEST_TMP/omesh.orig" "$UCI_CONFIG_DIR/omesh"
+
 true

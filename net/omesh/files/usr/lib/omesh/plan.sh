@@ -92,7 +92,7 @@ radio_checks() {
 		ch="$R_channel"
 		band="$R_band"
 		case "$ch" in
-		'' | auto) finding ERROR config "radio '$r': channel is '${ch:-unset}'; set a fixed channel (the same on every node), e.g. uci set wireless.$r.channel=36" ;;
+		'' | auto | 0) finding ERROR config "radio '$r': channel is '${ch:-unset}'; set a fixed channel (the same on every node), e.g. uci set wireless.$r.channel=36" ;;
 		*[!0-9]*) finding ERROR config "radio '$r': channel '$ch' is not a number" ;;
 		*)
 			if [ "$band" != 6g ] && [ "$ch" -ge 52 ] && [ "$ch" -le 144 ]; then
@@ -196,7 +196,7 @@ eth_checks() {
 		fi
 		[ "$p" = "$LAN_DEV" ] && finding ERROR config "eth_port '$p' is the LAN device itself"
 		for s in $(d_secs "$n" bridge-vlan); do
-			d_vals "$n" "$s" ports | while IFS= read -r v; do
+			d_words "$n" "$s" ports | while IFS= read -r v; do
 				[ "${v%%:*}" = "$p" ] && echo x
 			done | grep -q x &&
 				finding ERROR config "eth_port '$p' is listed in bridge-vlan section $s; remove it there first (VLAN backhaul is not supported in v0.1)"
@@ -204,7 +204,7 @@ eth_checks() {
 		# (without a usable LAN bridge lan_checks already refused)
 		[ -n "$BR_SEC" ] && for s in $(d_find "$n" device type bridge); do
 			[ "$s" = "$BR_SEC" ] && continue
-			in_lines "$p" "$(d_vals "$n" "$s" ports)" &&
+			in_lines "$p" "$(d_words "$n" "$s" ports)" &&
 				finding ERROR config "eth_port '$p' is a port of bridge '$(d_get "$n" "$s" name)'; remove it there first"
 		done
 		for s in $(d_find "$n" interface device "$p"); do
@@ -215,12 +215,12 @@ eth_checks() {
 		done
 	done
 	[ -n "$BR_SEC" ] || return 0
-	ports="$(d_vals "$n" "$BR_SEC" ports)"
+	ports="$(d_words "$n" "$BR_SEC" ports)"
 	remaining=""
 	while IFS= read -r v; do
 		[ -n "$v" ] || continue
 		[ "$v" = bat0 ] && continue
-		case " $ETH_PORTS " in *" $v "*) continue ;; esac
+		in_lines "$v" "$ETH_LINES" && continue
 		remaining="$remaining $v"
 	done <<EOF
 $ports
@@ -249,8 +249,11 @@ role_checks() {
 		fi
 	fi
 	if [ "$ROLE" = gateway ]; then
-		[ -n "$DHCP_SEC" ] && is_true "$(d_get "$dh" "$DHCP_SEC" ignore)" &&
+		if [ -z "$DHCP_SEC" ]; then
+			finding WARN config "role 'gateway' but there is no dhcp.$LAN section: nothing serves DHCP to the mesh LAN"
+		elif is_true "$(d_get "$dh" "$DHCP_SEC" ignore)"; then
 			finding ERROR config "role 'gateway' but dhcp.$LAN.ignore=1: the gateway must serve DHCP to the mesh LAN"
+		fi
 	elif [ "$ROLE" = node ] && [ -z "$DHCP_SEC" ]; then
 		finding WARN config "no dhcp.$LAN section: make sure no DHCP server runs for the LAN on this node"
 	fi
@@ -323,12 +326,15 @@ gen_apply() {
 
 	# LAN bridge ports: eth ports out, bat0 in
 	kind="$(d_kind "$n" "$BR_SEC" ports)"
-	prior="$(d_vals "$n" "$BR_SEC" ports)"
+	prior="$(d_words "$n" "$BR_SEC" ports)"
 	new=""
 	changed=0
 	while IFS= read -r v; do
 		[ -n "$v" ] || continue
-		case " $ETH_PORTS " in *" $v "*) changed=1; continue ;; esac
+		if in_lines "$v" "$ETH_LINES"; then
+			changed=1
+			continue
+		fi
 		new="${new:+$new$NL}$v"
 	done <<EOF
 $prior
@@ -344,11 +350,14 @@ EOF
 				printf 'br\t%s\tpost\t%s\n' "$BR_NAME" "$v"
 			done
 		} >>"$W/state.new"
-		if [ "$kind" = L ]; then
+		if [ "$kind" = L ] && [ "$(d_vals "$n" "$BR_SEC" ports)" = "$prior" ]; then
 			for p in $ETH_PORTS; do
 				in_lines "$p" "$prior" && op_emit "$OPS" del_list network "$BR_SEC" ports "$p"
 			done
 			in_lines bat0 "$prior" || op_emit "$OPS" add_list network "$BR_SEC" ports bat0
+		elif [ "$kind" = O ]; then
+			# keep the option form: option ports 'lan1 lan2 bat0'
+			write_list_ops "$OPS" network "$BR_SEC" ports "" O "$new"
 		else
 			write_list_ops "$OPS" network "$BR_SEC" ports "$kind" L "$new"
 		fi
@@ -407,7 +416,7 @@ reach_info() {
 }
 
 plan_compute() { # MODE FORCE
-	local mode="$1" p
+	local mode="$1" p _h
 	FORCE="${2:-0}"
 	ERR_CFG=0
 	ERR_PRE=0
@@ -424,9 +433,27 @@ plan_compute() { # MODE FORCE
 	HAVE_NET=0
 	HAVE_WIFI=0
 	HAVE_DHCP=0
-	udump network "$W/network.0" && HAVE_NET=1
-	udump wireless "$W/wireless.0" && HAVE_WIFI=1
-	udump dhcp "$W/dhcp.0" && HAVE_DHCP=1
+	for p in network wireless dhcp; do
+		udump "$p" "$W/$p.0"
+		case $? in
+		0) _h=1 ;;
+		1) _h=0 ;;
+		*)
+			# 2: exists but unreadable (not reported as missing below)
+			_h=2
+			finding ERROR config "uci cannot read $OMESH_CONF/$p (syntax error?)"
+			;;
+		esac
+		case "$p" in
+		network) HAVE_NET="$_h" ;;
+		wireless) HAVE_WIFI="$_h" ;;
+		dhcp) HAVE_DHCP="$_h" ;;
+		esac
+	done
+	if [ -f "$STATE_FILE" ] && [ "$(head -n 1 "$STATE_FILE")" != "omesh-state${TAB}1" ]; then
+		finding ERROR config "$STATE_FILE has an unknown format (another omesh version?); omesh neither uses nor overwrites it"
+		return "$EX_CONFIG"
+	fi
 
 	if [ -f "$STATE_FILE" ]; then
 		op_emit "$W/ops.revert" comment "" "" "" "revert the previous omesh changes"
@@ -438,20 +465,21 @@ plan_compute() { # MODE FORCE
 	done
 
 	if [ "$mode" = remove ]; then
+		findings_rc || return $?
 		cat "$W/ops.revert" >"$W/ops"
 		return 0
 	fi
 
 	config_load || return "$EX_CONFIG"
-	if [ "$HAVE_NET" != 1 ]; then
+	if [ "$HAVE_NET" = 0 ]; then
 		finding ERROR config "$OMESH_CONF/network does not exist"
-	else
+	elif [ "$HAVE_NET" = 1 ]; then
 		lan_checks
 		eth_checks
 	fi
-	if [ -n "$RADIOS" ] && [ "$HAVE_WIFI" != 1 ]; then
+	if [ -n "$RADIOS" ] && [ "$HAVE_WIFI" = 0 ]; then
 		finding ERROR config "$OMESH_CONF/wireless does not exist"
-	elif [ -n "$RADIOS" ]; then
+	elif [ -n "$RADIOS" ] && [ "$HAVE_WIFI" = 1 ]; then
 		radio_checks
 	fi
 	if [ -n "$ROLE" ]; then

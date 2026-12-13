@@ -196,6 +196,40 @@ fx_omesh gateway "radio1" ""
 golden swconfig_radio_only
 fx_network_dsa
 
+# 9. br-lan ports in the option form: split on whitespace, kept as an option
+fx_network_dsa_opt_ports
+grep -qx "	option ports 'lan1 lan2 lan3 lan4'" "$UCI_CONFIG_DIR/network" || fail "option ports fixture"
+exports before_opt
+fx_omesh gateway "radio1" "lan4"
+{
+	echo "# omesh plan: role gateway, 1 radio(s), 1 Ethernet port(s)"
+	echo "# LAN bridge 'br-lan' is network.cfg030f15"
+	bat0
+	radio radio1
+	eth lan4
+	echo "uci set network.cfg030f15.ports='lan1 lan2 lan3 bat0'"
+	commits
+} >"$TEST_TMP/want"
+golden dsa_option_ports
+fx_omesh gateway "radio1" "lan1 lan2 lan3 lan4"
+om_rc 3 "option ports: all wired ports out" plan
+assert_contains "$TEST_TMP/err" "leaves it with no wired LAN port" "option ports: no wired port left"
+# lan4 also a port of another bridge, option form
+cat >>"$UCI_CONFIG_DIR/network" <<'CFG'
+
+config device
+	option name 'br-x'
+	option type 'bridge'
+	option ports 'lan3 lan4'
+CFG
+fx_omesh gateway "radio1" "lan4"
+om_rc 3 "option ports: port of another bridge" plan
+assert_contains "$TEST_TMP/err" "eth_port 'lan4' is a port of bridge 'br-x'" "option ports: other bridge"
+fx_network_dsa_opt_ports
+exports after_opt
+same_files "$TEST_TMP/exp.before_opt" "$TEST_TMP/exp.after_opt" "plan changed the option-form config"
+fx_network_dsa
+
 # plan changed nothing
 exports after
 same_files "$TEST_TMP/exp.before" "$TEST_TMP/exp.after" "plan changed the config"
