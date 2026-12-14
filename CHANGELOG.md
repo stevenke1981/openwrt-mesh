@@ -2,7 +2,7 @@
 
 本檔記錄 omesh 的版本變更。版本號遵循 OpenWrt／apk 的版本格式（`PKG_VERSION` 不含 `-`，`PKG_RELEASE` 為整數）。
 
-## [0.1.0] — 尚未發佈
+## [0.1.0] — 2026-12-14
 
 **尚未在實機上測試。** 已通過開發主機上的 shellcheck 與以假指令模擬的自動測試，以及 GitHub Actions CI
 （官方 SDK 建置 24.10.8／25.12.6，rootfs 容器內安裝、升級、`plan`／`apply`、移除）。
@@ -29,6 +29,11 @@
 - 建置：`scripts/build-sdk.sh`（SDK，發佈路徑）；不用 SDK 的交叉檢查 `scripts/mkipk.py`、`scripts/get-apk-tools.sh`、
   `scripts/mkapk.sh`、`scripts/test-install.sh`；GitHub Actions workflow（test、sdk、smoke、nosdk、nosdk-install）。
 - 文件：README、設計、設定參考、建置、第一次實機測試計畫、已查核事實表。
+
+### 修正（CI 第一次執行時發現）
+
+- 設定值含有 `'` 時（例如 `mesh_id`），在 OpenWrt 的 busybox awk 下產生的 shell 引號錯誤，導致 `eval` 語法錯誤。
+- CI：`gh-action-sdk` 的 shfmt 檢查在沒有 `.git` 的 feed 目錄中必定失敗，改為關閉（omesh 沒有它要檢查的 `files/*.init`）。
 
 ### 已知限制
 

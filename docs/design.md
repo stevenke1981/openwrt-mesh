@@ -1,6 +1,6 @@
 # omesh 設計說明
 
-> 狀態：v0.1.0，**尚未在實機或 OpenWrt SDK 上測試**。本文件描述設計（與實作共用的規格）；
+> 狀態：v0.1.0，**尚未在實機上測試**（CI 的 SDK 建置與容器安裝測試已通過）。本文件描述設計（與實作共用的規格）；
 > 引用的 OpenWrt／batman-adv 行為已對照原始碼或官方文件查核，出處見 [verified-facts.md](verified-facts.md) 或文中標註。
 > 描述的行為取自 `net/omesh/` 中的程式碼。
 
