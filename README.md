@@ -54,12 +54,12 @@ omesh 本身是一個 shell 指令（`/usr/sbin/omesh`），讀取 `/etc/config/
 
 ### 1. 取得套件檔
 
-目前沒有發佈到任何套件庫，需自行建置（詳見 [docs/building.md](docs/building.md)）：
+omesh 沒有發佈到任何套件庫。可以從 [GitHub Release v0.1.0](https://github.com/stevenke1981/openwrt-mesh/releases/tag/v0.1.0) 下載用官方 OpenWrt SDK 建出的套件檔
+（附 `SHA256SUMS.txt`），或自行建置（詳見 [docs/building.md](docs/building.md)）：
 
 - 用 OpenWrt SDK 建置（Linux）：`scripts/build-sdk.sh 24.10.8` 或 `scripts/build-sdk.sh 25.12.6`（可再加 `target/subtarget`，
   預設 `x86/64`），套件會複製到 `out/<版本>/`。套件是與架構無關的 shell 腳本（`PKGARCH:=all`），用任何一個 target 的 SDK 建出來的都一樣。
 - 或從本 repo 的 GitHub Actions（`sdk` job，以 `openwrt/gh-action-sdk` 建置）下載 artifact `omesh-24.10.8`／`omesh-25.12.6`。
-  CI 至今**尚未執行過**。
 
 產生的檔名：
 
@@ -284,7 +284,7 @@ Commands:
 
 ### 已實作
 
-（v0.1.0 程式碼中的功能；驗證範圍只有主機端自動測試，見上方狀態說明。）
+（v0.1.0 程式碼中的功能；驗證範圍是主機端自動測試與 CI 的 SDK 建置、容器安裝測試，沒有實機測試，見上方狀態說明。）
 
 - 單一 `bat0`，同時掛上 802.11s 無線介面（每個 `radio` 一個）與乙太網路埠（`eth_port`）。
 - `bat0` 加入 LAN 橋接；回程埠從 LAN 橋接移出。以 `name` 尋找橋接裝置，不依賴 `@device[0]` 的順序。
